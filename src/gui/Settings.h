@@ -25,6 +25,8 @@ public:
     static int outputFontSize(); // terminal + system log + debug panes, default 11
     static int uiScalePercent(); // whole-UI scale, 100/125/150/175/200; restart to apply
     static void setUiScalePercent(int _pct);
+    static bool formatOnSave(); // prtfmt on save for .axc files, default true
+    static void setFormatOnSave(bool _on);
 
     // ── library dirs ──
     static QStringList userLibraryDirs(); // raw expressions: absolute / relative / {script} / {exe}
@@ -48,12 +50,15 @@ public:
     // ── recent files/folders (dialog-opened only) ──
     static QStringList recentPaths(); // newest first, existing paths only, max 10
     static void addRecentPath(const QString& _path);
+    static void removeRecentPath(const QString& _path);
 
     // ── compile ──
     static bool compileDebug(); // position markers in the product (debug_enable)
     static bool compileEmbed(); // embed imports
+    static int compileTarget(); // 0=bc, 1=ast, 2=both
     static void setCompileDebug(bool _on);
     static void setCompileEmbed(bool _on);
+    static void setCompileTarget(int _target);
 
     // ── execution ──
     static bool runnerEnabled(); // execution on/off; false refuses to run anything

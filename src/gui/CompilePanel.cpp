@@ -70,6 +70,14 @@ void CompilePanel::buildUi() {
     dirLay->addWidget(m_outDir, 1);
     dirLay->addWidget(browse);
 
+    m_target = new QComboBox(this);
+    m_target->setFixedHeight(24);
+    m_target->addItem(tr("字节码 (bc)"), int(alx::script::compile_target::bc));
+    m_target->addItem(tr("AST (ast)"), int(alx::script::compile_target::ast));
+    m_target->addItem(tr("字节码 + AST (both)"), int(alx::script::compile_target::both));
+    const int tidx = m_target->findData(Settings::compileTarget());
+    m_target->setCurrentIndex(tidx >= 0 ? tidx : 0);
+
     auto* optRow = new QWidget(this);
     auto* optLay = new QHBoxLayout(optRow);
     optLay->setContentsMargins(0, 0, 0, 0);
@@ -89,6 +97,7 @@ void CompilePanel::buildUi() {
     form->setVerticalSpacing(8);
     form->addRow(tr("范围"), m_scope);
     form->addRow(tr("输出目录"), dirRow);
+    form->addRow(tr("产物"), m_target);
     form->addRow(tr("选项"), optRow);
 
     m_result = new QPlainTextEdit(this);
@@ -150,8 +159,10 @@ void CompilePanel::runCompile() {
     }
     const bool debug = m_debug->isChecked();
     const bool embed = m_embed->isChecked();
+    const int targetFmt = m_target->currentData().toInt();
     Settings::setCompileDebug(debug);
     Settings::setCompileEmbed(embed);
+    Settings::setCompileTarget(targetFmt);
 
     const int scope = m_scope->currentData().toInt();
     const QString target = m_selectedFile.isEmpty() ? m_currentFile : m_selectedFile;
@@ -192,7 +203,8 @@ void CompilePanel::runCompile() {
         const QString out = QDir(outDir).filePath(QFileInfo(abs).completeBaseName() + ".axp");
         std::vector<std::string> extra;
         for (const QString& p : Settings::userLibraryDirs()) extra.push_back(p.toStdString());
-        if (!core::project::compile(ax, embed, out.toStdString(), err, true, debug ? 1 : 0, extra))
+        if (!core::project::compile(ax, embed, out.toStdString(), err, true, debug ? 1 : 0, extra,
+                                    targetFmt))
             failLine(abs, QString::fromStdString(err));
         else
             okLine(abs, out);
@@ -208,7 +220,8 @@ void CompilePanel::runCompile() {
         std::vector<std::string> extra;
         for (const QString& q : Settings::userLibraryDirs()) extra.push_back(q.toStdString());
         if (!core::project::compile_file(abs.toStdString(), _out.toStdString(), debug, embed, p, err,
-                                         true, extra))
+                                         true, extra,
+                                         static_cast<alx::script::compile_target>(targetFmt)))
             failLine(abs, QString::fromStdString(err));
         else
             okLine(abs, _out);

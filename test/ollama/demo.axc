@@ -28,5 +28,5 @@ while (true) {
     else if (cmd == "/show")$io_print("[%1]%2\n", modname, olm.mod.show());
     else $io_print("[%1]%2\n", modname, olm.mod.chat(cmd));
 }
-delete olm.mod;
+remove olm.mod;
 $io_print("shutdown\n");

@@ -45,13 +45,17 @@ def at_outer() {
 }
 if (at_outer() == 4) { $io_print("PASS: 9a @ follows the chain\n"); } else { $io_print("FAIL: 9a @ did not follow the chain\n"); }
 
-// 归属不是可见性：捕获的名字可读，但被调方永远删不掉
+// 变量槽位不可 remove：捕获的名字可读，remove 抛 TypeError 且不移除槽位
 def del_outer() {
     var z; z = 1;
-    def del_inner() { var r; r = delete z; return r ? 100 : z; }
+    def del_inner() {
+        var err = "";
+        try { remove z; } catch (e) { err = string(e.what); }
+        return err == "TypeError" ? z : 100;
+    }
     return del_inner();
 }
-if (del_outer() == 1) { $io_print("PASS: 9a delete acts on the own frame only\n"); } else { $io_print("FAIL: 9a delete removed a captured name\n"); }
+if (del_outer() == 1) { $io_print("PASS: 9a remove rejects variable slot\n"); } else { $io_print("FAIL: 9a remove altered captured name\n"); }
 
 // eval 读取它被调用处的激活 ...
 def eval_caller() { var gv; gv = 3; return eval("return gv;"); }

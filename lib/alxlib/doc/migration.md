@@ -342,3 +342,52 @@ Version ALXLIB 1.6.0 → 1.6.1.
 - **Documentation policy**: `api.md`, `design.md` and `notice.md` describe the current state only -- no dates, no "was / used to / moved from / first cut" narrative, no before-after deltas; rationale and current measurements stay there in present tense. Change history lives in this file alone, with the reasons and what a host has to redo.
 
 Version ALXLIB 1.6.1 → 1.7.0.
+
+**Migration log (2026-12-01, version 1.7.1: map_ustd/map_std, varmap::peek, and script engine optimization)**:
+
+- **Map container family (`amap.h` / `amap_std.h`)**: `map_ustd` and `map_std` join the family with `IsOwnPtr` support (`base()` restricted to non-owning views, `conver` refuses owning adapters). `map_read` halves its load band to `[1/4, 1/2]` of capacity (halving memory footprint) and renames internal scratch pointers away from `slots` (Qt macro conflict); throwing inserts across the map family leave the container unchanged.
+- **Variant & varmap (`avariant.h`)**: `__varmap_impl` gains `peek(key)` (const and mutable) for one-descent lookup. The eight `def_val()` default-argument accessors (`__variant_impl::to`, non-numeric `variant::to`, `to_string`, `to_map`, `to_vec`, `to_lst`, `select`, `__varmap_impl::value`) split into zero-arg and explicit-fallback overloads so type hits never evaluate `__def_meta<T>()` (note: taking the raw address of `varmap::value`, `variant::to_string`, or `variant::select` without an explicit member-pointer type now requires specifying the overload signature). Numeric `variant::to<T>()` isolates the 10-way conversion switch into `to_number_slow()`, and `__variant_impl` typed accessors dispatch `m_dptr`/`m_dstk` via constexpr `heap_mode<T>()`.
+- **Script engine performance (`alxscpt`)**:
+  - `slot_map<4>` becomes a tagged union in `ascript_map.h` (`ALX_SCRIPT_INL`), and private script containers route through a four-row configuration table.
+  - Computed `op_index` subscripts index the live slot in place without copying the container; walker map accesses switch from `contain` + `value`/`operator[]` to `peek`.
+  - `op_load`/`op_var`/`op_foreach`/`store_raw`/`assign_raw` avoid name copies and `op_store` reuses `assign_raw`'s returned pointer; `op_pre/post_inc/dec` add an `O_LOAD` fast path writing `int_64` in place; `checkpoint()` moves inline and `walk_tree` drops its duplicate `seq_cst` interrupt load.
+  - `fwrap_native` switches to a non-owning `(variant* const*, size_t)` view backed by caller stack buffers (up to 8 args); `op_excall` takes a direct 0-arg / 1..8-arg fast path; `call_arg::name` stores a non-owning `const std::string*` in an 8-slot `call_arg_buf`; `eval_and_bind_args` uses an 8-slot positional stack buffer and constructs spread containers lazily.
+  - `walk_state::var_ptr` splits into an inline top-frame fast path and `var_ptr_slow`, promoting `current->m_store` hits into the top frame tagged with `ROOT_TAG` and validated against monotonic `data_store::m_remove_ver`; `walker` peeks `engine_impl::m_extend` directly via `m_extends`; `frame_stack` wraps `std::deque<scope_frame>` as a high-water-mark reuse pool with a cached `m_top` pointer.
+  - `cmake/alxscpt.cmake` enables `-fno-semantic-interposition` on `alxscpt_obj` when supported by the compiler (all exported symbols remain intact, internal PLT hops are eliminated).
+- **Hfs**: upload streams in 4 MB blocks, removing the file size cap.
+- **Migration notes**: pure patch release — the SONAME **stays `.so.1.7`**, no public vtable or struct layout changed, and link modules need no rebuild. No opcode or AST change, so **vtype is untouched** and `.axp` products need no recompilation. Standard `script_bench` weighted GEOMEAN improves from 170–173 (`1.7.0`) to ~79 (`1.7.1`, >2.1× faster).
+
+Version ALXLIB 1.7.0 → 1.7.1.
+
+**Migration log (2026-12-06, version 2.0.0: register bytecode VM, `delete` → `remove`, `opt_enable`, and `arpc` fix)**:
+
+- **Register bytecode VM (`alxscpt`)**: the tree-walking interpreter (`ascript_walk`) is replaced by a 64-bit fixed-width register bytecode VM (`ascript_bc`, `ascript_emit`, `ascript_opt`, `ascript_vm`, `ascript_rt_host`, `ascript_rt_ops`). Every `def` runs on single-track static register frames backed by a 4 KiB paged register stack (`vm_reg_stack`), with lexical upvals (`BC_GET/SET/ASS/INC_UPVAL`), 1024-slot inline caches (`vm_ic`, keyed by monotonic `bc_proto::uid` to eliminate pointer-reuse ABA), and a bytecode optimisation layer (`ascript_opt`: jump threading, DCE, peephole/constant folding, `BC_ADDI`/`BC_JMP_CMP`/`BC_JMP_CMPI` fusion).
+- **Breaking script change — `delete` → `remove` and stack-scope lifetimes**:
+  - The `delete` keyword is removed from the lexer and replaced by `remove`.
+  - Variables, `def` functions, and `import`/`link` aliases follow stack-scope lifetimes and cannot be removed: `remove x`, `remove func`, `remove alias`, `remove ^x`, and `remove @("x")` all raise `TypeError` (`remove target must be a container element or link area`).
+  - `remove` applies only to container elements (`map`/`vec`/`lst`, including nested index targets `remove a[0][1]`) and `link` area instances/namespaces (`remove lib.inst`, `remove lib.area`). Use block scoping (`{ ... }`) to bound local lifetimes or overwrite a variable (`x = null`) to release its value early.
+  - Non-root `import` and `link` declarations inside blocks, functions, and `eval` are now allowed and released deterministically on block exit.
+- **Dot member names & `$` registration**: dot member names and `$name` are restricted to identifiers (use bracket indexing `obj["key"]` for reserved-word keys, e.g. `lib.ex["remove"](x)`). `set_extend`/`set_define` reject non-identifier or reserved-word names.
+- **Engine API (`ascript.h`)**: `engine_config` adds `bool opt_enable = true` (immediately after `debug_enable`) and `engine` adds `virtual void set_opt_enable(bool _on) = 0` (immediately after `set_debug_enable`) to toggle the `ascript_opt` pass for subsequent compiles.
+- **`.axp` compiled product format**: compiled products store the `"bc"` bytecode payload (with `"ast"` stored alongside when `debug_enable` is `true`); `engine::unpack()` outputs `"bc"` disassembly text. Existing `.axp` products should be recompiled under 2.0.0 (old AST-only `.axp` files still auto-emit at load).
+- **RPC parameter unpacking (`include/alxcomm/arpc.h`)**: `service_pack::create` and `create_noerr` switch from evaluation-order-dependent `index++`/`index--` to `std::index_sequence_for<Args...>`, fixing reversed multi-argument unpacking under `clang-cl` and eliminating the MSVC 14.52 LTCG ICE.
+- **Migration notes**: SONAME moves `.so.1.7` → `.so.2.0` (`engine_config` layout and `engine` vtable changed); rebuild all hosts and link modules, migrate external scripts from `delete` to `remove`, and recompile `.axp` products. Standard `script_bench` (weights v3) weighted GEOMEAN improves from 74 (`1.7.1`) to **35** (`2.0.0`, >2.1× faster; >4.8× vs `1.7.0`); Windows 14600KF median GEOMEAN: MSVC **71**, clang-cl **41**.
+
+Version ALXLIB 1.7.1 → 2.0.0.
+
+**Migration log (2026-12-06, version 2.1.0: `prtbc`, `compile_options` + `compile_target`, AES-256-GCM `.axp` encryption & `hook_event::verify`)**:
+
+- **Bytecode disassembly API (`alxscpt`)**: added `engine::prtbc(const bytes_view& _data, bool _opt = true, const bytes_view& _key = bytes_view())` to disassemble `.axp` bytecode directly or compile and disassemble source text (with `_opt` toggling optimisation passes). `engine::prtast` no longer falls back to bytecode disassembly on bytecode-only `.axp` products and returns `"Error: compiled binary does not contain AST\n"` instead.
+- **`compile_options` & `compile_target` (`ascript.h`)**:
+  - Added `enum class compile_target : uint_8 { bc = 0, ast = 1, both = 2 }` and `struct compile_options { bool compress; bool embed; compile_target target; bytes hint; bytes enc_key; std::string enc_desc; }`.
+  - Both `engine::compile()` overloads now take `const compile_options& _opt = compile_options()` (replacing trailing `bool _cmps, bool _embed, _hint` parameters; `hint` is now always raw `bytes` on both overloads).
+  - `debug_enable` is decoupled from AST inclusion in `.axp`: `debug_enable` controls line info (`O_DEBUG` / `bc_line`) and `hook_event::debug` only, while `compile_target::ast` / `both` explicitly controls whether AST is stored in `.axp`.
+- **`.axp` AES-256-GCM encryption & `hook_event::verify`**:
+  - When `compile_options::enc_key` is non-empty, `bc` and/or `ast` payloads are compressed-then-encrypted with AES-256-GCM using an internal random 16-byte salt + HKDF-SHA256 key derivation and independent random 12-byte nonces per section, with outer header fields bound as GCM AAD. `hint` and outer metadata stay cleartext; `engine::prtinf()` reports `;; encrypted: true/false` and `;; enc_desc: ...` without exposing the salt.
+  - Added `hook_event::verify` and `hook_info::key` (`bytes*`): fires before decoding any `.axp` in `exec()` and on first `res_mng` module load (`info = {path, encrypted, desc}`). Returning `false` rejects the binary with `InterruptedError` (allowing hosts to forbid plaintext `.axp`); for encrypted products, the hook writes the secret/key to `*hook_info::key`. Cached modules in `res_mng` decrypt once.
+  - In `embed` mode, encrypted imported `.axp` modules are validated on their cleartext header and embedded opaquely, deferring `hook_event::verify` and decryption to runtime `import`.
+  - `engine::unpack`, `engine::prtast`, and `engine::prtbc` gain an optional trailing `const bytes_view& _key = bytes_view()` for offline inspection of encrypted `.axp` products.
+- **CLI (`example/Scpt`)**: added `-b` (bytecode disassembly), `--no-opt`, `--target bc|ast|both`, `--enc-key`, and `--enc-desc`.
+- **Migration notes**: SONAME moves `.so.2.0` → `.so.2.1` (`engine::compile` signature, `hook_info` layout, and static helper signatures changed); rebuild hosts and update `engine::compile(...)` call sites to pass `compile_options`.
+
+Version ALXLIB 2.0.0 → 2.1.0.

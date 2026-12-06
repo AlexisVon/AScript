@@ -53,6 +53,14 @@ void Settings::setUiScalePercent(int _pct) {
     q().setValue(QStringLiteral("ui/scale"), _pct);
 }
 
+bool Settings::formatOnSave() {
+    return q().value(QStringLiteral("editor/formatOnSave"), true).toBool();
+}
+
+void Settings::setFormatOnSave(bool _on) {
+    q().setValue(QStringLiteral("editor/formatOnSave"), _on);
+}
+
 QStringList Settings::userLibraryDirs() {
     return q().value(QStringLiteral("lib/userDirs")).toStringList();
 }
@@ -125,6 +133,15 @@ void Settings::addRecentPath(const QString& _path) {
     q().setValue(QStringLiteral("recent/files"), list);
 }
 
+void Settings::removeRecentPath(const QString& _path) {
+    if (_path.isEmpty()) return;
+    const QString abs = QFileInfo(_path).absoluteFilePath();
+    QStringList list = q().value(QStringLiteral("recent/files")).toStringList();
+    list.removeAll(abs);
+    list.removeAll(_path);
+    q().setValue(QStringLiteral("recent/files"), list);
+}
+
 bool Settings::compileDebug() {
     return q().value(QStringLiteral("compile/debug"), false).toBool();
 }
@@ -133,12 +150,21 @@ bool Settings::compileEmbed() {
     return q().value(QStringLiteral("compile/embed"), false).toBool();
 }
 
+int Settings::compileTarget() {
+    const int t = q().value(QStringLiteral("compile/target"), 0).toInt();
+    return (t >= 0 && t <= 2) ? t : 0;
+}
+
 void Settings::setCompileDebug(bool _on) {
     q().setValue(QStringLiteral("compile/debug"), _on);
 }
 
 void Settings::setCompileEmbed(bool _on) {
     q().setValue(QStringLiteral("compile/embed"), _on);
+}
+
+void Settings::setCompileTarget(int _target) {
+    q().setValue(QStringLiteral("compile/target"), _target);
 }
 
 bool Settings::runnerEnabled() {
@@ -242,12 +268,22 @@ const QList<ShortcutDef>& Settings::allShortcuts() {
         {"file.new", "新建", QKeySequence::New},
         {"file.open", "打开", QKeySequence::Open},
         {"file.save", "保存", QKeySequence::Save},
+        {"file.saveAs", "另存为", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)},
+        {"file.saveAll", "全部保存", QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S)},
+        {"file.close", "关闭标签", QKeySequence(Qt::CTRL | Qt::Key_W)},
         {"file.exit", "退出", QKeySequence::Quit},
         {"edit.undo", "撤销", QKeySequence::Undo},
         {"edit.redo", "重做", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)},
         {"edit.cut", "剪切", QKeySequence::Cut},
         {"edit.copy", "复制", QKeySequence::Copy},
         {"edit.paste", "粘贴", QKeySequence::Paste},
+        {"edit.comment", "切换行注释", QKeySequence(Qt::CTRL | Qt::Key_Slash)},
+        {"edit.find", "查找", QKeySequence::Find},
+        {"edit.replace", "替换", QKeySequence(Qt::CTRL | Qt::Key_H)},
+        {"edit.findInFiles", "在目录中搜索", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F)},
+        {"edit.gotoLine", "跳转到行", QKeySequence(Qt::CTRL | Qt::Key_G)},
+        {"edit.gotoDef", "跳转到定义", QKeySequence(Qt::Key_F12)},
+        {"edit.navBack", "返回上一位置", QKeySequence(Qt::ALT | Qt::Key_Left)},
         {"line.cut", "行剪切", QKeySequence::Cut},
         {"line.copy", "行复制", QKeySequence::Copy},
         {"line.paste", "行粘贴", QKeySequence::Paste},

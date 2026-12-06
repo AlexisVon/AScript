@@ -6,6 +6,7 @@
 #include <QTabWidget>
 
 class HintProvider;
+class QFileSystemWatcher;
 class QResizeEvent;
 class ScriptEditor;
 class WelcomePage;
@@ -33,6 +34,7 @@ public:
     // read-only viewer tab (.axp texts); _kind picks the highlighter
     enum ViewKind { Plain,
                     Ast,
+                    Bc,
                     Json };
     void openReadonly(const QString& _title, const QString& _text, ViewKind _kind,
                       const QString& _filePath = QString());
@@ -41,6 +43,9 @@ public:
     bool currentDirty();
     bool isDirty(const QString& _path) const; // any open doc with this path
     bool saveCurrent(); // false on cancel/failure
+    bool saveAsCurrent();
+    bool saveAll();
+    bool closeCurrent();
     void setHintProvider(HintProvider* _provider); // link/import docs for every editor
     QList<QPair<QString, QString>> hintDocuments() const; // {filePath, text} for cache reload
     void clearExecutionLines(); // clear the paused-line highlight in every doc
@@ -49,6 +54,7 @@ public:
 signals:
     void runRequested(); // forwarded from the editor context menu
     void astRequested();
+    void bcRequested();
     void formatRequested(); // "格式化" from the editor context menu
     void cursorPosChanged(int _row, int _col); // current editor cursor, 1-based wrap-aware
     void currentFileChanged(const QString& _path); // tab switch — for file tree sync
@@ -57,10 +63,13 @@ signals:
     void newRequested(); // welcome page
     void openFileRequested();
     void openDirRequested();
+    void openProjectRequested();
     void recentRequested(const QString& _path);
+    void fileReloaded(const QString& _path); // auto-reloaded clean file after external change
 
 protected:
     void resizeEvent(QResizeEvent* _ev) override;
+    bool eventFilter(QObject* _obj, QEvent* _ev) override;
 
 private:
     bool closeTab(int _index); // dirty confirmation; false = cancelled
@@ -72,12 +81,17 @@ private:
         bool dirty = false;
     };
     Doc& docOf(QPlainTextEdit* _editor);
+    bool writeDoc(Doc& _doc, ScriptEditor* _ed);
+    void reloadDoc(ScriptEditor* _ed);
+    void watchPath(const QString& _path);
+    void onExternalFileChanged(const QString& _path);
     void updateTab(QPlainTextEdit* _editor);
     void updateWelcome(); // empty state visibility + geometry
 
     QList<Doc> m_docs;
     WelcomePage* m_welcome = nullptr;
     HintProvider* m_hints = nullptr;
+    QFileSystemWatcher* m_watcher = nullptr;
     int m_untitledSeq = 1;
 };
 #endif // EDITORAREA_H

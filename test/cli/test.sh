@@ -249,9 +249,27 @@ rm -f "$AX_PROJ/run.axp"
 expect_cli 0 ".ax hint compile" -- bash -c "'$ALEXIS' -c '$AX_PROJ/hint.ax' && test -f '$AX_PROJ/hint.axp'"
 rm -f "$AX_PROJ/hint.axp"
 
-# .ax flag rejection: -j and -f are not supported for .ax
+# .ax flag rejection: -j, -b and -f are not supported for .ax
 expect_err "support run and -c only" ".ax reject -j" -- "$ALEXIS" -j "$AX_PROJ/run.ax"
+expect_err "support run and -c only" ".ax reject -b" -- "$ALEXIS" -b "$AX_PROJ/run.ax"
 expect_err "support run and -c only" ".ax reject -f" -- "$ALEXIS" -f "$AX_PROJ/run.ax"
+
+# v2.1.0 bytecode & compile target options
+expect_out "proto #0" "-b inline" -- "$ALEXIS" -b -e 'var x = 1 + 2;'
+expect_out "proto #0" "-b --no-opt inline" -- "$ALEXIS" -b --no-opt -e 'var x = 1 + 2;'
+expect_err "only with -c" "--target outside -c" -- "$ALEXIS" --target ast -e 'var x = 1;'
+expect_err "only with -c" "-z outside -c" -- "$ALEXIS" -z -e 'var x = 1;'
+expect_err "invalid --target" "invalid --target" -- "$ALEXIS" -c --target foo -e 'var x = 1;'
+BC_TMP="$(mktemp -d)"
+expect_cli 0 "-c -z --target both" -- "$ALEXIS" -c -z --target both -o "$BC_TMP/both.axp" -e '$io_print("ok");'
+expect_out "ok" "run both.axp" -- "$ALEXIS" -x "$BC_TMP/both.axp"
+expect_out "proto #0" "-b on both.axp" -- "$ALEXIS" -b "$BC_TMP/both.axp"
+expect_out "PROGRAM" "-j on both.axp" -- "$ALEXIS" -j "$BC_TMP/both.axp"
+expect_cli 0 "-c --target bc" -- "$ALEXIS" -c --target bc -o "$BC_TMP/bc.axp" -e '$io_print("bc");'
+expect_out "does not contain AST" "-j on bc-only.axp" -- "$ALEXIS" -j "$BC_TMP/bc.axp"
+expect_cli 0 "-c --target ast" -- "$ALEXIS" -c --target ast -o "$BC_TMP/ast.axp" -e '$io_print("ast");'
+expect_out "ast" "run ast.axp" -- "$ALEXIS" -x "$BC_TMP/ast.axp"
+rm -rf "$BC_TMP"
 
 # .ax bad config (missing main)
 expect_err "missing" ".ax bad config" -- "$ALEXIS" "$AX_DIR/bad.ax"

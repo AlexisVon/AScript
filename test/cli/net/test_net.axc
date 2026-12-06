@@ -55,7 +55,7 @@ try { net.disconnect(c, "127.0.0.1:39731"); } catch (e) { disc = true; }
 assert_true(disc, "net_disconnect refused on a client");
 
 net.close(c);
-delete th;
+th = null;
 
 // ── UDP: two sockets in this engine ──
 var u1 = net.open("udp_trans", "127.0.0.1:39732");

@@ -48,6 +48,7 @@ private:
     std::function<bool(const QString&)> m_isDirty; // live check at compile time
     bool m_treeFirst;
     QComboBox* m_scope = nullptr;
+    QComboBox* m_target = nullptr;
     QCheckBox* m_debug = nullptr;
     QCheckBox* m_embed = nullptr;
     QLineEdit* m_outDir = nullptr;

@@ -1,21 +1,25 @@
 #ifndef SCRIPTEDITOR_H
 #define SCRIPTEDITOR_H
 
+#include <QMap>
 #include <QPlainTextEdit>
-#include <QSet>
 #include <QSyntaxHighlighter>
 #include <QTimer>
 
 #include "CompletionPopup.h"
+#include "HintProvider.h"
 
 class AsHighlighter;
-class HintProvider;
 class QContextMenuEvent;
+class QFrame;
 class QInputMethodEvent;
+class QLabel;
+class QLineEdit;
 class QPaintEvent;
 class QResizeEvent;
 class QKeyEvent;
 class QMouseEvent;
+class QToolButton;
 
 class ScriptEditor : public QPlainTextEdit {
     Q_OBJECT
@@ -32,26 +36,43 @@ public:
     int lineNumberAreaWidth() const;
     void lineNumberAreaPaintEvent(QPaintEvent* _e);
 
-    // AST view mode: a read-only overlay shows the dump; the editor text itself
+    // AST / bytecode view mode: a read-only overlay shows the dump; the editor text itself
     // never changes, so no dirty bookkeeping is needed. restoreSource() hides it.
     void showAst(const QString& _ast);
+    void showBc(const QString& _bc);
     void restoreSource();
     bool isAstMode() const { return m_astMode; }
+    bool isBcMode() const { return m_astMode && m_bcMode; }
+
+    enum class BreakpointKind { Normal,
+                                Conditional,
+                                Log,
+                                Disabled };
 
     // execution line highlight (1-based row); cleared on continue/finish
     void setExecutionLine(int _row);
     void clearExecutionLine();
     // breakpoint markers in the gutter; clicking a gutter row emits breakpointToggled
-    void setBreakpoints(const QSet<int>& _rows);
+    void setBreakpoints(const QMap<int, BreakpointKind>& _rows);
     void gutterClicked(int _y);
     void gotoLine(int _row); // scroll the row into view (center)
-    void rebuildSelections(); // current line + breakpoint hit (cursorPositionChanged fires often)
+    void rebuildSelections(); // current line + highlights + breakpoint hit
+    void formatSource(); // engine prtfmt preserving cursor & scroll
+    void toggleComment(); // Ctrl+/ line comment toggle
+    void openFindBar(bool _withReplace = false);
+    void closeFindBar();
+    void gotoDefinition(); // F12 / Ctrl+Click: jump to local def/var
+    void navigateBack(); // Alt+Left: return to previous jump location
+    void showExternalChangeBanner();
+    void hideExternalChangeBanner();
 
 signals:
     void runRequested(); // "运行" in the context menu
     void astRequested(); // "查看 AST" / "返回原文" in the context menu
+    void bcRequested(); // "查看字节码" / "返回原文" in the context menu
     void formatRequested(); // "格式化" — engine prtfmt on the doc text
     void breakpointToggled(int _row); // gutter click, 1-based row
+    void reloadRequested(); // user clicked reload on the external-change banner
 
 protected:
     void resizeEvent(QResizeEvent* _e) override;
@@ -61,11 +82,24 @@ protected:
     void mouseMoveEvent(QMouseEvent* _ev) override; // hover tooltip
     void leaveEvent(QEvent* _ev) override; // hide hover tooltip
     void inputMethodEvent(QInputMethodEvent* _ev) override; // track IME pre-edit state
+    bool eventFilter(QObject* _obj, QEvent* _ev) override;
 
 private:
     void execContextMenu(const QPoint& _globalPos); // shared by editor + AST overlay
     void updateGutter(); // show/hide + size the line number gutter (hidden in AST mode)
     void layoutAstOverlay(); // AST banner + dump geometry
+    void layoutExtBanner(); // external-change banner geometry
+    void buildFindBar();
+    void layoutFindBar();
+    void updateFindMatches(bool _jumpToCurrent = false);
+    void findStep(int _dir);
+    void replaceCurrent();
+    void replaceAll();
+    bool handleAutoPair(QKeyEvent* _ev);
+    bool handleEnterIndent();
+    const QList<HintProvider::LocalSymbol>& localSymbols() const;
+    QString wordAtCursor(const QTextCursor& _c) const;
+    bool jumpToSymbol(const QString& _word);
 
     // completion — auto popup on typing (debounce + params from Settings)
     void maybeShowCompletion();
@@ -86,7 +120,9 @@ private:
     QWidget* lineNumberArea;
     QSyntaxHighlighter* m_highlighter; // owned; default AsHighlighter, swappable
     QPlainTextEdit* m_astView; // read-only overlay in AST mode
-    QWidget* m_astBar = nullptr; // "AST 视图 / 返回原文" banner above the dump
+    QWidget* m_astBar = nullptr; // "AST / 字节码视图 / 返回原文" banner above the dump
+    QLabel* m_astLabel = nullptr;
+    QSyntaxHighlighter* m_astHl = nullptr;
     CompletionPopup* m_popup = nullptr;
     QTimer m_completeTimer; // 300ms single-shot debounce
     QList<CompletionItemData> m_staticItems; // extend/define/keyword/builtin/literal candidates
@@ -101,12 +137,31 @@ private:
     int m_snippetBegin = 0; // inserted call span, kept current by contentsChange
     int m_snippetEnd = 0;
     bool m_astMode = false;
+    bool m_bcMode = false;
     bool m_showLineNumbers = true; // AST lines don't map to source rows — hide the gutter
     int m_execRow = -1; // paused execution row, -1 = none
-    QSet<int> m_breakpoints; // rows with a marker
+    QMap<int, BreakpointKind> m_breakpoints; // rows with a marker
 
     // hover tooltip state
     QString m_hoveredWord; // last word the mouse rested on
     QTimer m_hoverTimer; // debounce before showing the tooltip
+
+    // inline find / replace bar
+    QFrame* m_findBar = nullptr;
+    QLineEdit* m_findEdit = nullptr;
+    QLabel* m_findCount = nullptr;
+    QToolButton* m_findCase = nullptr;
+    QToolButton* m_findRegex = nullptr;
+    QToolButton* m_replaceToggle = nullptr;
+    QWidget* m_replaceRow = nullptr;
+    QLineEdit* m_replaceEdit = nullptr;
+    QList<QPair<int, int>> m_findMatches; // (start, length)
+    int m_findIndex = -1;
+
+    // local symbol cache (rebuilt lazily on document revision change)
+    mutable QList<HintProvider::LocalSymbol> m_localSymbols;
+    mutable int m_localRev = -1;
+    QList<QPair<int, int>> m_navStack; // (blockNumber, col) for Alt+Left
+    QWidget* m_extBar = nullptr; // inline external-change notification banner
 };
 #endif // SCRIPTEDITOR_H

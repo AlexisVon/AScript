@@ -45,12 +45,19 @@ namespace core {
                 return slash == std::string::npos ? "." : p.substr(0, slash);
             }
 
-            // build_hint — write the merged hint JSON (existing keys + search_paths) to a temp file
+            // build_hint — assemble merged hint JSON (existing keys + search_paths) in memory
             bool build_hint(const std::string& _base, const std::vector<std::string>& _raw,
-                            std::string& _path, std::string& _temp, std::string& _err) {
-                _path = _base;
-                _temp.clear();
-                if (_raw.empty()) return true;
+                            alx::bytes& _out, std::string& _err) {
+                _out = alx::bytes();
+                if (_raw.empty()) {
+                    if (_base.empty()) return true;
+                    _out = alx::file::read_all(_base);
+                    if (_out.empty()) {
+                        _err = "cannot read hint " + _base;
+                        return false;
+                    }
+                    return true;
+                }
                 alx::json_object merged;
                 if (!_base.empty()) {
                     const alx::bytes data = alx::file::read_all(_base);
@@ -72,22 +79,8 @@ namespace core {
                 for (const auto& p : _raw) arr.append(alx::json_value(p));
                 merged.insert("search_paths", alx::json_value(arr));
                 const std::string text = alx::json_doc::to_json(std::move(merged), true);
-                static int seq = 0;
-                const std::string name = "ascript-hint-" +
-                                         std::to_string(alx::process_info::current().pid) + "-" +
-                                         std::to_string(++seq) + ".json";
-                _temp = (std::filesystem::temp_directory_path() / name).string();
-                if (!alx::file::write_all(_temp, text.data(), text.size(), false)) {
-                    _err = "cannot write hint " + _temp;
-                    _temp.clear();
-                    return false;
-                }
-                _path = _temp;
+                _out = alx::bytes(text.data(), text.size());
                 return true;
-            }
-
-            void drop_hint(const std::string& _temp) {
-                if (!_temp.empty()) std::remove(_temp.c_str());
             }
 
             // the three host dirs travel as expressions so an axp stays relocatable
@@ -171,6 +164,13 @@ namespace core {
             if (o.contain("hook_freq") && o.value("hook_freq").is<alx::int_64>())
                 _out.hook_freq = static_cast<alx::uint_64>(o.value("hook_freq").to<alx::int_64>());
 
+            if (o.contain("target") && o.value("target").is<std::string>()) {
+                const std::string t = o.value("target").to<std::string>();
+                if (t == "ast") _out.target = alx::script::compile_target::ast;
+                else if (t == "both") _out.target = alx::script::compile_target::both;
+                else if (t == "bc") _out.target = alx::script::compile_target::bc;
+            }
+
             return true;
         }
 
@@ -206,7 +206,7 @@ namespace core {
 
         bool compile(const ax_config& _ax, bool _embed, const std::string& _out,
                      std::string& _err, bool _cmps, int _debug,
-                     const std::vector<std::string>& _extra_paths) {
+                     const std::vector<std::string>& _extra_paths, int _target) {
             alx::varmap engine = _ax.engine;
             if (_debug >= 0) engine["debug_enable"] = alx::variant(_debug == 1);
             auto* eng = core::create(core::varmap_to_config(engine));
@@ -223,14 +223,15 @@ namespace core {
             std::vector<std::string> raw = _ax.path_expr;
             for (const auto& p : _extra_paths) raw.push_back(p);
             append_system_exprs(raw);
-            std::string hint, temp;
-            if (!build_hint(_ax.hint, raw, hint, temp, _err)) {
+            alx::script::compile_options opt;
+            opt.compress = _cmps;
+            opt.embed = _embed;
+            opt.target = _target >= 0 ? static_cast<alx::script::compile_target>(_target) : _ax.target;
+            if (!build_hint(_ax.hint, raw, opt.hint, _err)) {
                 core::destroy(eng);
                 return false;
             }
-            // hint passed as JSON file path — the engine reads + compresses it (cmps-following)
-            const alx::bytes bin = eng->compile(_ax.main, _cmps, _embed, hint);
-            drop_hint(temp);
+            const alx::bytes bin = eng->compile(_ax.main, opt);
             core::destroy(eng);
             if (bin.empty()) {
                 _err = cmpl_err.empty() ? "compile failed" : cmpl_err;
@@ -247,7 +248,8 @@ namespace core {
 
         bool compile_file(const std::string& _file, const std::string& _out, bool _debug,
                           bool _embed, const ax_config* _project, std::string& _err, bool _cmps,
-                          const std::vector<std::string>& _extra_paths) {
+                          const std::vector<std::string>& _extra_paths,
+                          alx::script::compile_target _target) {
             alx::varmap engine;
             if (_project) engine = _project->engine;
             engine["debug_enable"] = alx::variant(_debug);
@@ -266,13 +268,15 @@ namespace core {
             std::vector<std::string> raw = _project ? _project->path_expr : std::vector<std::string>();
             for (const auto& p : _extra_paths) raw.push_back(p);
             append_system_exprs(raw);
-            std::string hint, temp;
-            if (!build_hint(std::string(), raw, hint, temp, _err)) {
+            alx::script::compile_options opt;
+            opt.compress = _cmps;
+            opt.embed = _embed;
+            opt.target = _target;
+            if (!build_hint(std::string(), raw, opt.hint, _err)) {
                 core::destroy(eng);
                 return false;
             }
-            const alx::bytes bin = eng->compile(_file, _cmps, _embed, hint);
-            drop_hint(temp);
+            const alx::bytes bin = eng->compile(_file, opt);
             core::destroy(eng);
             if (bin.empty()) {
                 _err = cmpl_err.empty() ? "compile failed: " + _file : cmpl_err;
@@ -300,7 +304,15 @@ namespace core {
                 return false;
             }
             _out = axp_view();
-            _out.main_text = raw.value("ast").to<std::string>();
+            if (raw.contain("bc")) {
+                _out.has_bc = true;
+                _out.bc_text = raw.value("bc").to<std::string>();
+            }
+            if (raw.contain("ast")) {
+                _out.has_ast = true;
+                _out.ast_text = raw.value("ast").to<std::string>();
+            }
+            _out.main_text = _out.has_bc ? _out.bc_text : _out.ast_text;
             if (raw.contain("modules")) {
                 for (const auto& kv : raw.value("modules").to<alx::varmap>()) // kv.second: variant*
                     _out.modules.emplace_back(kv.first, kv.second->to<std::string>());

@@ -74,6 +74,34 @@ QStatusBar::item {
 	border: none;
 }
 
+QLabel#statusLabel[state="idle"] {
+	color: #d5c4a1;
+}
+
+QLabel#statusLabel[state="running"] {
+	color: #b8bb26;
+}
+
+QLabel#statusLabel[state="paused"] {
+	color: #fabd2f;
+}
+
+QLabel#statusLabel[state="error"] {
+	color: #fb4934;
+}
+
+QToolButton#posButton {
+	background: transparent;
+	color: #d5c4a1;
+	border: none;
+	padding: 1px 6px;
+}
+
+QToolButton#posButton:hover {
+	background: #3c3836;
+	color: #fbf1c7;
+}
+
 QTabWidget,
 QTabWidget::pane {
 	background: #282828;
@@ -114,6 +142,34 @@ QTabBar::close-button {
 
 QTabBar::close-button:hover {
 	image: url(:/ui/icons/close-hover.svg);
+}
+
+QTabBar::scroller {
+	width: 36px;
+}
+
+QTabBar QToolButton {
+	background: #32302f;
+	border: none;
+	border-left: 1px solid #282828;
+	border-radius: 0;
+	padding: 0;
+}
+
+QTabBar QToolButton:hover {
+	background: #3c3836;
+}
+
+QTabBar QToolButton::left-arrow {
+	image: url(:/ui/icons/chevron-left.svg);
+	width: 10px;
+	height: 10px;
+}
+
+QTabBar QToolButton::right-arrow {
+	image: url(:/ui/icons/chevron-right.svg);
+	width: 10px;
+	height: 10px;
 }
 
 QDockWidget {
@@ -413,6 +469,16 @@ QTableView::item:selected {
 	color: #fbf1c7;
 }
 
+QTreeView::branch:has-children:!has-siblings:closed,
+QTreeView::branch:closed:has-children:has-siblings {
+	image: url(:/ui/icons/chevron-right.svg);
+}
+
+QTreeView::branch:open:has-children:!has-siblings,
+QTreeView::branch:open:has-children:has-siblings {
+	image: url(:/ui/icons/chevron-down.svg);
+}
+
 QHeaderView::section {
 	background: #32302f;
 	color: #d5c4a1;
@@ -511,6 +577,29 @@ QLabel#scopeLabel {
 QWidget#astBar {
 	background: #32302f;
 	border-bottom: 1px solid #504945;
+}
+
+QWidget#extBar {
+	background: #3c3836;
+	border-bottom: 1px solid #d79921;
+}
+
+QLabel#extBarLabel {
+	color: #fabd2f;
+	background: transparent;
+	font-weight: bold;
+}
+
+QFrame#findBar {
+	background: #32302f;
+	border: 1px solid #504945;
+	border-radius: 4px;
+}
+
+QFrame#findBar QToolButton:checked {
+	background: #504945;
+	color: #fbf1c7;
+	border: 1px solid #8ec07c;
 }
 
 QLabel#astBarLabel {

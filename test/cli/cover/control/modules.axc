@@ -56,51 +56,37 @@ var outer = 1;
 }
 // Can't test inner is out of scope directly
 
-// === Delete ===
+// === Remove (2.0.0: variables / functions / aliases follow stack-scope lifetimes and throw TypeError) ===
 var to_delete = 42;
-delete to_delete;
-// After delete, should be NameError
 var del_ok = false;
 try {
-    var tmp = to_delete;
+    remove to_delete;
 } catch (e) {
-    del_ok = true;
+    del_ok = (e.what == "TypeError");
 }
-if (!del_ok) { $io_print("FAIL: delete var\n"); }
+if (!del_ok) { $io_print("FAIL: remove var should throw TypeError\n"); }
 
-// Delete function
+// Remove function -> TypeError
 def temp_func() { return 1; }
-delete temp_func;
 var del_func_ok = false;
 try {
-    temp_func();
+    remove temp_func;
 } catch (e) {
-    del_func_ok = true;
+    del_func_ok = (e.what == "TypeError");
 }
-if (!del_func_ok) { $io_print("FAIL: delete func\n"); }
+if (!del_func_ok) { $io_print("FAIL: remove func should throw TypeError\n"); }
 
-// Delete import
-delete mod;
+// Remove import alias -> TypeError (use reassignment to release early)
 var del_import_ok = false;
 try {
-    var tmp = mod.x;
+    remove mod;
 } catch (e) {
-    del_import_ok = true;
+    del_import_ok = (e.what == "TypeError");
 }
-if (!del_import_ok) { $io_print("FAIL: delete import\n"); }
+if (!del_import_ok) { $io_print("FAIL: remove import should throw TypeError\n"); }
 
-// Delete link (requires test_store.so)
-// delete ts;
-// var del_link_ok = false;
-// try {
-//     ts.set("x", 1);
-// } catch (e) {
-//     del_link_ok = true;
-// }
-// if (!del_link_ok) { $io_print("FAIL: delete link\n"); }
-
-// === Defensive delete ===
-delete .nonexistent;
-// Should not throw
+// Remove container element works
+remove obj.a.b.d;
+if (obj.a.b.d != null) { $io_print("FAIL: remove map key\n"); }
 
 $io_print("modules: OK\n");
