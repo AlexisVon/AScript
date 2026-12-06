@@ -14,7 +14,6 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QKeySequenceEdit>
 #include <QListWidget>
 #include <QLabel>
@@ -143,6 +142,8 @@ void QScriptSetting::buildPages() {
         m_uiScale->addItem(QString::number(pct) + "%", pct);
     m_uiScale->setToolTip("重启后生效");
     editorForm->addRow("界面缩放(重启生效)", m_uiScale);
+    m_formatOnSave = new QCheckBox("保存时自动格式化 (.axc)", ui->page);
+    editorForm->addRow(QString(), m_formatOnSave);
     editorForm->addItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
 
     // ── page 1: output font size ──
@@ -323,11 +324,11 @@ void QScriptSetting::buildPages() {
     libBtnRow->addStretch();
     libLay->addLayout(libBtnRow);
     connect(addLib, &QPushButton::clicked, this, [this] {
-        bool ok = false;
-        const QString text = QInputDialog::getText(
-            this, "添加库目录", "路径（绝对、相对、{script}/… 或 {exe}/…）", QLineEdit::Normal,
-            QString(), &ok);
-        if (ok && !text.trimmed().isEmpty()) m_userLibs->addItem(text.trimmed());
+        gui::promptText(this, QStringLiteral("添加库目录"),
+                        QStringLiteral("路径（绝对、相对、{script}/… 或 {exe}/…）"), QString(),
+                        [this](const QString& _text) {
+                            if (!_text.trimmed().isEmpty()) m_userLibs->addItem(_text.trimmed());
+                        });
     });
     connect(rmLib, &QPushButton::clicked, this, [this] {
         delete m_userLibs->takeItem(m_userLibs->currentRow());
@@ -343,6 +344,7 @@ void QScriptSetting::loadValues() {
     }
     m_fontSize->setValue(Settings::editorFontSize());
     m_uiScale->setCurrentIndex(qMax(0, m_uiScale->findData(Settings::uiScalePercent())));
+    m_formatOnSave->setChecked(Settings::formatOnSave());
     m_outputSize->setValue(Settings::outputFontSize());
     m_cbEnabled->setChecked(Settings::completionEnabled());
     m_cbDelay->setValue(Settings::completionDelay());
@@ -390,6 +392,7 @@ void QScriptSetting::saveValues() {
     s.setValue("editor/fontFamily", m_fontBox->currentText());
     s.setValue("editor/fontSize", m_fontSize->value());
     Settings::setUiScalePercent(m_uiScale->currentData().toInt());
+    Settings::setFormatOnSave(m_formatOnSave->isChecked());
     s.setValue("output/fontSize", m_outputSize->value());
     s.setValue("completion/enabled", m_cbEnabled->isChecked());
     s.setValue("completion/delay", m_cbDelay->value());
@@ -445,6 +448,7 @@ void QScriptSetting::resetAll() {
     m_fontBox->setCurrentText("Fira Code");
     m_fontSize->setValue(9);
     m_uiScale->setCurrentIndex(0);
+    m_formatOnSave->setChecked(true);
     m_outputSize->setValue(9);
     m_cbEnabled->setChecked(true);
     m_cbDelay->setValue(300);

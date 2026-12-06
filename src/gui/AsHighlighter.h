@@ -24,6 +24,7 @@ private:
     struct Rule {
         QRegularExpression pattern;
         QTextCharFormat format;
+        int group = 0;
     };
     QVector<Rule> m_rules;
     QTextCharFormat m_commentFormat;
@@ -45,6 +46,26 @@ private:
     struct Rule {
         QRegularExpression pattern;
         QTextCharFormat format;
+        int group = 0;
+    };
+    QVector<Rule> m_rules;
+};
+
+// AsBcHighlighter — colors the prtbc disassembly: proto headers, PCs, opcodes, operands, comments.
+class AsBcHighlighter : public QSyntaxHighlighter {
+    Q_OBJECT
+
+public:
+    explicit AsBcHighlighter(QTextDocument* _doc = nullptr);
+
+protected:
+    void highlightBlock(const QString& _text) override;
+
+private:
+    struct Rule {
+        QRegularExpression pattern;
+        QTextCharFormat format;
+        int group = 0;
     };
     QVector<Rule> m_rules;
 };
@@ -63,6 +84,7 @@ private:
     struct Rule {
         QRegularExpression pattern;
         QTextCharFormat format;
+        int group = 0;
     };
     QVector<Rule> m_rules;
 };

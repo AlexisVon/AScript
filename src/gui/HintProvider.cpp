@@ -654,3 +654,114 @@ void HintProvider::scanSource(const QString& _text, QList<Symbol>& _out) {
         if (depth < 0) depth = 0;
     }
 }
+
+QList<HintProvider::LocalSymbol> HintProvider::scanLocalSymbols(const QString& _text) {
+    static const QRegularExpression linkRe(
+        QStringLiteral("^\\s*link\\s+\"([^\"]+)\"\\s+as\\s+([A-Za-z_]\\w*)\\s*;"));
+    static const QRegularExpression importRe(
+        QStringLiteral("^\\s*import\\s+\"([^\"]+)\"\\s+as\\s+([A-Za-z_]\\w*)\\s*;"));
+    static const QRegularExpression defRe(
+        QStringLiteral("\\bdef\\s+([A-Za-z_]\\w*)\\s*\\(([^\\)]*)\\)"));
+    static const QRegularExpression varRe(QStringLiteral("\\bvar\\s+([^;\\{\\}\\n]+)"));
+    static const QRegularExpression idRe(QStringLiteral("^[A-Za-z_]\\w*$"));
+
+    QList<LocalSymbol> out;
+    QHash<QString, int> seen; // name → index in out
+    auto addSym = [&](const QString& _name, const QString& _sig, const QString& _desc,
+                      CompletionItemData::Kind _kind, const QString& _source,
+                      const QStringList& _params, bool _call, int _line, int _col) {
+        auto it = seen.constFind(_name);
+        if (it != seen.constEnd()) {
+            // upgrade a bare var/param entry if a def with the same name appears
+            if (_call && !out[it.value()].item.call) {
+                auto& s = out[it.value()];
+                s.item.sig = _sig;
+                s.item.desc = _desc;
+                s.item.kind = _kind;
+                s.item.source = _source;
+                s.item.params = _params;
+                s.item.call = true;
+                s.line = _line;
+                s.col = _col;
+            }
+            return;
+        }
+        LocalSymbol ls;
+        ls.item.name = _name;
+        ls.item.sig = _sig;
+        ls.item.desc = _desc;
+        ls.item.kind = _kind;
+        ls.item.params = _params;
+        ls.item.source = _source;
+        ls.item.call = _call;
+        ls.line = _line;
+        ls.col = _col;
+        seen.insert(_name, out.size());
+        out.append(std::move(ls));
+    };
+
+    bool block = false;
+    int lineNo = 0;
+    const QStringList lines = _text.split(QLatin1Char('\n'));
+    const int limit = qMin(lines.size(), 10000); // guard against huge files
+    for (int i = 0; i < limit; ++i) {
+        lineNo = i + 1;
+        const QString line = stripComments(lines[i], block);
+        if (line.trimmed().isEmpty()) continue;
+
+        if (const auto lm = linkRe.match(line); lm.hasMatch()) {
+            addSym(lm.captured(2), QString(),
+                   QStringLiteral("link \"%1\"，第 %2 行").arg(lm.captured(1)).arg(lineNo),
+                   CompletionItemData::Link, QStringLiteral("link"), {}, false, lineNo,
+                   lm.capturedStart(2));
+            continue;
+        }
+        if (const auto im = importRe.match(line); im.hasMatch()) {
+            addSym(im.captured(2), QString(),
+                   QStringLiteral("import \"%1\"，第 %2 行").arg(im.captured(1)).arg(lineNo),
+                   CompletionItemData::Import, QStringLiteral("import"), {}, false, lineNo,
+                   im.capturedStart(2));
+            continue;
+        }
+
+        auto dit = defRe.globalMatch(line);
+        while (dit.hasNext()) {
+            const auto dm = dit.next();
+            const QString name = dm.captured(1);
+            const int nameCol = dm.capturedStart(1);
+            const QString rawParams = dm.captured(2).trimmed();
+            const QStringList pNames = paramNames(rawParams);
+            addSym(name, QLatin1Char('(') + rawParams + QLatin1Char(')'),
+                   QStringLiteral("定义于第 %1 行").arg(lineNo), CompletionItemData::Variable,
+                   QStringLiteral("local"), pNames, true, lineNo, nameCol);
+            int pSearch = dm.capturedStart(2);
+            for (const QString& p : pNames) {
+                const int pCol = line.indexOf(p, pSearch);
+                addSym(p, QString(), QStringLiteral("参数，第 %1 行").arg(lineNo),
+                       CompletionItemData::Variable, QStringLiteral("local"), {}, false, lineNo,
+                       pCol >= 0 ? pCol : nameCol);
+                if (pCol >= 0) pSearch = pCol + p.size();
+            }
+        }
+
+        auto vit = varRe.globalMatch(line);
+        while (vit.hasNext()) {
+            const auto vm = vit.next();
+            int vSearch = vm.capturedStart(1);
+            for (QString part : splitTopLevel(vm.captured(1), QLatin1Char(','))) {
+                const int rawLen = part.size();
+                part = part.trimmed();
+                const int eq = part.indexOf(QLatin1Char('='));
+                if (eq >= 0) part = part.left(eq).trimmed();
+                if (idRe.match(part).hasMatch()) {
+                    const int vCol = line.indexOf(part, vSearch);
+                    addSym(part, QString(), QStringLiteral("变量，第 %1 行").arg(lineNo),
+                           CompletionItemData::Variable, QStringLiteral("local"), {}, false, lineNo,
+                           vCol >= 0 ? vCol : vSearch);
+                }
+                vSearch += rawLen + 1;
+            }
+        }
+    }
+    return out;
+}

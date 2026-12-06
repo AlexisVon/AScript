@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(AScript VERSION 1.0.0 LANGUAGES CXX)
+project(AScript VERSION 1.1.0 LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
 # Compiler / standard
@@ -260,6 +260,7 @@ if(BUILD_GUI)
         src/gui/CompletionPopup.cpp
         src/gui/HintProvider.cpp
         src/gui/FileTreeDock.cpp
+        src/gui/SearchPanel.cpp
         src/gui/PropsPanel.cpp
         src/gui/EmbedWidget.cpp
         src/gui/UiTerminal.cpp

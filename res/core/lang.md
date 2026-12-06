@@ -1,6 +1,6 @@
 # Alexis Script 语言参考
 
-AScript 内置的脚本语言（底层引擎 AlxLib 1.4.2）。本文档描述语言本身与 AScript 提供的扩展函数（`$io_xxx` / `$sys_xxx` / `$math_xxx`）；引擎 C++ 接口、宿主 API 不在本文档范围。
+AScript 内置的脚本语言（底层引擎 AlxLib 2.1.0）。本文档描述语言本身与 AScript 提供的扩展函数（`$io_xxx` / `$sys_xxx` / `$math_xxx`）；引擎 C++ 接口、宿主 API 不在本文档范围。
 <div style="page-break-after: always;"></div>
 
 ---
@@ -46,7 +46,7 @@ var x;  // 行尾注释
 var    def    if     else   while  for
 break  continue  return  import  link  as
 try    catch  throw  switch  case   default
-delete
+remove
 true   false  null   nan    inf
 ```
 
@@ -79,7 +79,7 @@ lst   type   env    here   eval   trap   yield
 | 12 | `+` `-` | 左 |
 | 13 | `*` `/` `%` | 左 |
 | 14 | `++` `--` `!` `~` `+` `-`（一元） | 右 |
-| 15 | `@` `delete`（前缀） | `delete` 右结合（操作数 = 完整后缀链）；`@` = primary + dot 链（`[]` / `++` / `--` 在读取之后生效，§10.1；不允许裸 `@@`） |
+| 15 | `@` `remove`（前缀） | `remove` 右结合（操作数 = 完整后缀链，仅限容器与 link area）；`@` = primary + dot 链（`[]` / `++` / `--` 在读取之后生效，§10.1；不允许裸 `@@`） |
 | 16 | `++` `--` `.` `..` `[]` `()`（后缀） | 左 |
 
 级别 7 的 `^` 是两个操作数之间的按位 XOR；在操作数位置——链首、没有左操作数——同一 token 是**激活锚**（§13.3）：`^x`、`^^x`。位置决定含义，没有其他 `^` 形式。
@@ -518,9 +518,9 @@ m1 += m2;    // m1 = m1 + m2  (map merge, right overwrites)
 | map | 读 | — | — | ✅ size（键数） | ✅ 仅字符串键 |
 | map | 写 | — | — | ❌ 运行期 TypeError | ✅ 仅字符串键 |
 
-> **`[null]` 规则**：size 语义只成立在**链的终端 + 读位置**，vec/lst/string/bytes/map 一致；标量父值（int 等上的 `n[null]`）→ `TypeError`。写位置 vec/lst/string/bytes 追加（byte 容器追加 1 字节），map → `TypeError`。非终端 `a[null].b` → `IndexError`；`delete a[null]` → `ConvError`。
+> **`[null]` 规则**：size 语义只成立在**链的终端 + 读位置**，vec/lst/string/bytes/map 一致；标量父值（int 等上的 `n[null]`）→ `TypeError`。写位置 vec/lst/string/bytes 追加（byte 容器追加 1 字节），map → `TypeError`。非终端 `a[null].b` → `IndexError`；`remove a[null]` → `ConvError`。
 >
-> **string / bytes 的元素是它的 byte 值（int 0-255），读写一致**：读给出 int，写接受一个 int——先走普通整数转换，再按 0-255 回写策略（默认 wrap `& 0xFF`，`overflow_check` 下 `OverflowError`）。**先查位置后查值**：`s[5] = 300` 在 `overflow_check` 下报 `IndexError`（`[null]` 追加没有位置，先转换值）。byte 元素上的 `+=` / `++` 是运行期 `TypeError`（byte 不是 variant 槽位），写显式的 `s[0] = s[0] + 1`。`delete` 同样拒绝 byte 元素。
+> **string / bytes 的元素是它的 byte 值（int 0-255），读写一致**：读给出 int，写接受一个 int——先走普通整数转换，再按 0-255 回写策略（默认 wrap `& 0xFF`，`overflow_check` 下 `OverflowError`）。**先查位置后查值**：`s[5] = 300` 在 `overflow_check` 下报 `IndexError`（`[null]` 追加没有位置，先转换值）。byte 元素上的 `+=` / `++` 是运行期 `TypeError`（byte 不是 variant 槽位），写显式的 `s[0] = s[0] + 1`。`remove` 同样拒绝 byte 元素。
 >
 > map 键必须是字符串，非字符串（含 `null` 和数字）→ `TypeError`，不再静默转成 `""`。
 
@@ -569,7 +569,7 @@ s = "hello"; s[1, 3] = "EL";  // → "hELlo"
 | 操作数 | **同容器类型**，按读序散布（含负步长）；元素个数必须等于位置个数。标量等其余形式一律 TypeError，fill 要写出来：`v[1, 3] = [9:2]`、`l[1, 3] = lst([9:2])` |
 | 个数 | 必须精确相等，否则 ArgError |
 | 长度 | 不变：切片写是原位覆盖 |
-| 运算符 | 只接受 `=`：`v[1, 3] += [1, 2]`、`delete v[1, 3]` 均为运行期 TypeError |
+| 运算符 | 只接受 `=`：`v[1, 3] += [1, 2]`、`remove v[1, 3]` 均为运行期 TypeError |
 
 **索引补充：**
 
@@ -587,7 +587,7 @@ a[null] = 99;      // push_back → [10, 20, 30, 99]
 map{"k": 1}[null]; // 1 — map 键数
 ```
 
-> **规则**：`null` 的 size/追加之分见 §6.3，仅在读的终端是 size。`a[null].b`（非终端）→ `IndexError`。`delete a[null]` → `ConvError`（null 索引禁止删除），用 `delete a[-1]` 删尾。
+> **规则**：`null` 的 size/追加之分见 §6.3，仅在读的终端是 size。`a[null].b`（非终端）→ `IndexError`。`remove a[null]` → `ConvError`（null 索引禁止删除），用 `remove a[-1]` 删尾。
 >
 > dot 链内 `[]` 只接受字面量（整数/字符串/null）：`o.s[0]` / `o.s[-1]` 合法，`o.s[i]` 非法——需动态计算时，先拼路径字符串再用 `@(path)` 反射访问。独立索引 `a[i]`（非 dot 链）不受此限；逗号形式是例外——`o.v[1, 3]` 是以链为基的切片，边界可以是任意表达式。
 
@@ -817,13 +817,7 @@ try {
 - `throw expr` → `RuntimeError`，`e = map{"what": "RuntimeError", "info": cov_string(expr)}`（info 恒为字符串，`throw 42` 得 `"42"`）。**throw 容器例外**：map 无法转字符串 → 实际抛 `ConvError`；vec/lst 按 §5.2 的 UTF-8 规则（全 int 编码码点 / 全 string 拼接）转换成功则照常 `RuntimeError`，混合或非法序列才 `ConvError`
 - 异常穿透 `def` 边界，沿调用栈向上
 - 未捕获异常终止脚本，自动打印调用栈
-- **声明期名称冲突**：`var`/`def` 名称冲突在函数体内可被 `try/catch` 捕获，但 try 会额外推帧，实际意义不大。`import/link as` 的名称冲突不可 catch（`as` 语法限定顶层，无法嵌入 `try` 块）。推荐做法：声明前先 `delete` 预清理，避免冲突。
-- **防御式 `delete .xxx`**：`delete` 是表达式（返回 `bool`），对不存在的名字静默返回 `false`。可在声明前先 `delete`，保证无冲突：
-
-```js
-delete .init;           // 静默——存在则删除，不存在也无所谓
-def init(x, y) { ... }  // 一定成功，不会因名称冲突被拦截
-```
+- **声明期名称冲突**：同作用域内 `var`/`def`/`import as`/`link as` 同名冲突抛 `NameError`（变量/函数/别名遵循栈作用域生命周期，不可通过 `remove` 移除；需要隔离生命周期时使用块作用域 `{ ... }`）
 
 ## 8.8 异常类型表
 
@@ -990,7 +984,7 @@ $sys_sleep(10);     // 休眠 10ms
 
 ## 9.2b 容器操作 $vec_xxx / $lst_xxx / $map_xxx
 
-语言内建容器只有字面量、索引访问、切片与 `delete`；查找/排序/合并等操作由三个容器模块补齐。**协定：容器直接传引用**（变量直传，fwrap 可写视图，零拷贝）；变更类操作原地生效，不返回容器。实参求值遵循 §9.3 末尾取值语义。
+语言内建容器只有字面量、索引访问、切片与 `remove`；查找/排序/合并等操作由三个容器模块补齐。**协定：容器直接传引用**（变量直传，fwrap 可写视图，零拷贝）；变更类操作原地生效，不返回容器。实参求值遵循 §9.3 末尾取值语义。
 
 | 模块 | 函数 | 语义 |
 |------|------|------|
@@ -1067,11 +1061,11 @@ def outer() {
 ```
 
 - 参数缺省无默认值 → `ArgError`
-- **调用次序**：实参按左到右求值（副作用次序确定），之后才跑被调方路径表达式、最后取地址——取址到调用之间不跑脚本代码，所以 `m.f(delete m)` 这类"实参丢弃被调方宿主"的形态干净报错；变量实参在**全部实参表达式求值完成后**统一读取（后位副作用对前置变量可见）：`f(x, x = 5)` 传入 `5`
+- **调用次序**：实参按左到右求值（副作用次序确定），之后才跑被调方路径表达式、最后取地址——取址到调用之间不跑脚本代码，所以 `m.f(m = null)` 这类"实参丢弃被调方宿主"的形态干净报错；变量实参在**全部实参表达式求值完成后**统一读取（后位副作用对前置变量可见）：`f(x, x = 5)` 传入 `5`
 - **函数不可当值**：任何一次拷贝都被类型本身拒绝（`TypeError: function cannot be read as a value`）——绑定、容器、传给调用的表达式、def 形参、`type()` 实参一律如此；要调用就直接调（直接、`@`、或它所在表里的名字）。唯一的通道是**按引用、不按拷贝**：`$`/link 原生接受裸名实参为槽位指针
 - 调用目标是**求值表达式**且结果不可调用 → `NameError: not a function: <type>`；调用找不到函数 → `NameError: Undefined function: <name>`。点链调用里名字作为**数据**存在时改报 `not a function: <type>`；裸名调用只查函数，保持 `Undefined function`
 - 尾调用优化（TCO）：`return f(args)` 且 `f` 为当前函数名时，复用当前帧，不限深度（名字被局部遮蔽时不适用，见 §9.3.1）
-- `delete funcName` 删除当前层声明的函数定义（模块顶层；帧自己声明的 `def` 正常删除，更高层声明的一律 `false`）
+- 函数定义遵循栈作用域生命周期，不可通过 `remove` 移除（`remove funcName` → `TypeError`）
 
 ### 9.3.1 尾递归
 
@@ -1228,12 +1222,12 @@ yield(ms, maxcnt); // 服务满 maxcnt 个投递也提前返回
 var x = "y";
 var y = 42;
 
-// 读 / 写 / 复合 / 自增自减 / 删除
+// 读 / 写 / 复合 / 自增自减 / 容器移除
 $io_print(string(@x));  // 42（读 y）
 @x = 5;          // 写 y
 @x += 1;         // y += 1
 ++@x;            // 自增
-delete @x;       // 删除 y
+remove @("m.k"); // 移除容器元素（移除变量槽位 → TypeError）
 
 // 调用 — 字符串可含 . 做 namespace 导航（目标模块需已 import/link 到该名字下）
 var fn = "f";
@@ -1344,7 +1338,7 @@ import "math.axp" as math;    // 编译码
 - 同模块多次 import（不同 alias）合法：共享 def，数据隔离
 - 首次执行 body，后续跳过执行直接拷贝初始状态
 - 编译期可选 embed（`-c --embed`，见 §11.5）：import 在编译期递归解析嵌入；embed 模式下 link/env() 编译报错，import 解析不到编译报错，环 import 编译报错，import 的 .axp 必须无未解决依赖清单。产物自包含
-- `delete aliasName` 删除 import 命名空间（模块顶层；帧内对模块级别名 delete 返回 `false`——帧自己声明的别名，含 `eval` 体里的，是帧自己的变量，正常删除），删除后可重新 import
+- 块、函数、`eval` 内均允许非顶层 `import`，退出作用域时确定性释放；别名不可通过 `remove` 移除（需提前释放可赋值覆盖 `alias = null`）
 - 跨模块变量只允许读写，不可新建或删除
 - **别名是普通值**：`var x = p1` 复制实例（只复制数据，fly 与资源共享）；`p1 = 值` 丢弃实例、值取而代之；import 实例的副本其 areas 重指向副本，方法不会碰到原实例的宿主对象
 
@@ -1444,7 +1438,7 @@ link "mylib.so" as mylib;
 
 - `as NAME` 强制，仅顶层
 - 别名冲突（同模块内已存在同名 var/def/link/import）→ `NameError`
-- `delete aliasName` 删除 link 实例（fly 释放，**镜像保持加载**；模块顶层；帧内对模块级别名返回 `false`，帧自己声明的别名照常删除），删除后可重新 link
+- 块、函数、`eval` 内均允许非顶层 `link`，退出作用域时确定性释放（fly 释放，**镜像保持加载**）；别名不可通过 `remove` 移除（需提前释放可赋值覆盖 `alias = null`）
 - 多次 link 同 .so（不同 alias）各自独立实例；多引擎并行 link 同一库时共享镜像，实例按引擎独立。镜像按进程的“引擎种群”加载一次，只有进程最后一个引擎销毁后才重新 dlopen（热重载）
 - 四个 link ABI 入口均为可选：`alexis_script_load`（每个引擎的这次 link 一次，构建模板；dlopen 本身进程级共享）、`alexis_script_create`（每个实例一次）、`alexis_script_release`（实例销毁时）、`alexis_script_unload`（每个引擎的这次 link 一次，在最后一个实例释放时；镜像本身在进程最后一个引擎销毁时才卸载）
 - 加载失败 → 脚本侧 `ImportError: Cannot link: <path>`，失败来自加载器时附加载器原文（`<detail>`）；路径解析不到时无 detail
@@ -1591,13 +1585,13 @@ def outer() {
 - **单位是激活，不是帧**：block / 循环 / catch / eval 帧不算一级；`^^` 是父的父。每个 `^` 一级激活
 - **只能链首且后接名字**：`^..x`、`^.x`、`^(...)` 是编译错误；`^` 不能出现在链中（两个操作数之间是 XOR，§2.2）
 - **父激活必须存在**：模块顶层，或声明在模块顶层的函数内，`^` → `NavError: ^ exceeds activation depth`——不会静默落到模块 store。父激活存在但名字不在该链上时，普通查找继续向外，最终落到模块 store
-- **归属不变**：`delete ^x` 返回 `false`（槽位属于父层）；`delete ^m.a` 删除元素——内容，不是槽位
+- **归属不变**：`remove ^x` 抛 `TypeError`（变量槽位不可移除）；`remove ^m.a` 移除元素——内容，不是槽位
 - **`@` 同语法**：`@("^x")`、`@("^" + name)`——路径串由同一解析器解析，没有第二道门
 - **不是导航前缀**：`^` 不打开 `.(...)` 桥（桥需要 `.` / `..` / `::`）——`^x.(a)` 是编译错误，不只是紧跟在 `^` 后的 `.(`
 
 ### 桥接 `.(...)`
 
-桥前是定位段（导航记号与名字）；桥从该段定位到的值重新进入解析——因此值的自身键与元素可达（`.bm.(a)`、`.bv.([0])`），桥内目标也可赋值与 `delete`（`.bm.(a) = 99`、`delete .bd.(x)`）。
+桥前是定位段（导航记号与名字）；桥从该段定位到的值重新进入解析——因此值的自身键与元素可达（`.bm.(a)`、`.bv.([0])`），桥内目标也可赋值与 `remove`（`.bm.(a) = 99`、`remove .bd.(x)`）。
 
 **桥接必须带定位前缀，且是链尾**：`.(` 的前置链必须以 `.` / `..` / `::` 开头——`..a.(b)`、`::x.(b)` 合法；`a.(b)`（普通名直接桥接）是编译错误（普通成员访问用 `a.b`），裸 `.(b)` 根本不是桥——它按调用形解析、运行期报 `NameError: empty function name`。桥后不能再接任何段（调用也不行）：`.a.(f)(args)` 是解析错误——调用写在链上（`.a.f(args)`），链式桥（`.a.(b).(c)`）同样被拒。
 
@@ -1614,7 +1608,7 @@ def outer() {
 
 - `.(...)` 内只接受字面量（string key / int_64 索引 / null），不支持表达式
 - `.(...)` 仅出现在链尾；空 `()` 是 no-op（直通链上的值）
-- 桥前段可落在值上；桥进非容器 → `TypeError`；容器在该处则桥内可读、写、`delete`
+- 桥前段可落在值上；桥进非容器 → `TypeError`；容器在该处则桥内可读、写、`remove`
 
 ### 约束
 
@@ -1630,31 +1624,26 @@ def outer() {
 
 > `@` 仅链首有效（详见 §10）。跨模块反射用组合：`var fn = ..cb; @(".." + fn)(args);`。
 
-## 13.4 delete
+## 13.4 remove
 
-`delete` 是右结合一元前缀表达式（与 `@` 同级、由同一层后缀解析消费，因此比 `!` / `~` / `+` / `-` **绑得更紧**——`delete -x` 是语法错误），返回 `bool`。
-可用于表达式语境：`var r = delete x; r;` — `r` 为 `true`（实际删除）或 `false`（静默无操作）。操作数必须是变量、成员访问、索引表达式或 `@()` 动态路径；其他任何形态——字面量、调用结果、切片——**运行期**报 `TypeError`。
+`remove` 是右结合一元前缀表达式（与 `@` 同级、由同一层后缀解析消费，因此比 `!` / `~` / `+` / `-` **绑得更紧**——`remove -x` 是语法错误），返回 `bool`。
+可用于表达式语境：`var r = remove m.k; r;` — `r` 为 `true`（实际移除）或 `false`（键/索引不存在，静默无操作）。操作数必须是容器元素访问、link area 实例/命名空间，或指向这两者的 `@()` 动态路径；其他任何形态——变量、函数、`import`/`link` 别名、`^x`、字面量、调用结果、切片——**运行期**报 `TypeError`。
 
-### 变量/函数/module 删除
+### 栈作用域生命周期
+
+变量、`def` 函数与 `import`/`link` 别名遵循栈作用域生命周期，**不可用 `remove` 移除**：
 
 ```js
-delete x;             // 删变量（当前模块或 scope frame）
-delete func_name;     // 删除当前层声明的函数定义（更高层声明的 def 在帧内不可删）
-delete alias;         // 删除 import / link 别名
+remove x;             // ❌ TypeError（变量槽位不可移除）
+remove func_name;     // ❌ TypeError（函数定义不可移除）
+remove alias;         // ❌ TypeError（import / link 别名不可移除）
 ```
 
-- **执行层**：只有模块顶层（未压帧，即根脚本顶层与 import 模块顶层）从实体的 `m_store` 删除；任何帧（函数/TCO/块/循环/eval/try）只删自己的变量，帧外一律返回 `false`——槽位属于声明它的层，所以外层值只能通过赋值（就地写解析到的槽位）修改，不能在帧内移除；本层声明过的 `def` 是自己的、正常可删，更高层声明的函数不可在此删除：函数是声明层持有的执行权，不是值，帧要遮蔽外层函数只能**自己声明一个**同名函数，绝不能靠 delete
-- **循环头**：for-init 声明与 for-each 迭代变量不能从体内删除（`delete i` → `false`，循环继续）；体变量照常可删
-- 静默失败：名字不存在 → 返回 `false`，不抛异常；但 `@()` 里的名字表达式本身必须先求值成功（`delete @x` 中 `x` 不存在 → `NameError`）
-- 删除后可重新声明 — 名字从所有命名空间移除后，`var`/`def`/`link` 均可正常创建
-- **跨模块 delete**：不可删除其他模块的变量 → 抛 `NameError`
-- **激活锚 delete**：`delete ^x` 返回 `false`——槽位属于父层；`delete ^m.a` 删除元素（内容），与 `delete .m.a` 相同
-- **资源删除不受帧与跨模块槽位规则限制**：删 link 的 area 实例/命名空间销毁的是宿主对象而非移除槽位，所以路径能从任何地方（帧、其他模块）到达就允许——上面两道墙针对的是变量
-- 防御式用法：`delete .init;` 可在声明前安全使用
+- 需要限制局部生命周期时使用块作用域 `{ ... }`；需要提前释放变量持有的值或句柄时，用赋值覆盖（如 `x = null;`）
 
-### 容器删除
+### 容器元素移除
 
-`delete var[key]` — 支持完整索引范围，静默返回 `false`。
+`remove var[key]` / `remove m.key` — 支持完整索引范围，键或索引不存在时静默返回 `false`。
 
 | 类型 | 索引 | 行为 | 成本 |
 |------|------|------|------|
@@ -1666,25 +1655,25 @@ delete alias;         // 删除 import / link 别名
 | lst | 越界 / 空 lst | 无操作 → `false` | O(1) |
 | 非容器 | 任意 | TypeError | — |
 
-> `null` 索引不合法（`delete a[null]` → `ConvError`），用 `delete a[-1]` 删尾。
+> `null` 索引不合法（`remove a[null]` → `ConvError`），用 `remove a[-1]` 删尾。
 
-### link/area delete 规则
+### link/area remove 规则
 
-import/link 的 `as` 别名是**普通值**——裸读（`var x = alias`）复制实例，赋值覆盖丢弃实例，每一次交接（实参、返回值、容器字面量/元素、`@("alias")`）都同样复制。副本属于它落地的地方：绑到变量或形参后，从副本 `..` 解析到持有该绑定的模块；没有落地的临时副本没有父。副本独立于原件（自己的 store 与子模块实例），之后 delete 原件不影响它。link 另外屏蔽 dot 写（`alias.x = v` → `TypeError`）；import 的 dot 写允许（写进 import 实体的 `m_store`），落到嵌套别名槽位上的写会丢弃该句柄、值取而代之。
+import/link 的 `as` 别名是**普通值**——裸读（`var x = alias`）复制实例，赋值覆盖丢弃实例，每一次交接（实参、返回值、容器字面量/元素、`@("alias")`）都同样复制。副本属于它落地的地方：绑到变量或形参后，从副本 `..` 解析到持有该绑定的模块；没有落地的临时副本没有父。副本独立于原件（自己的 store 与子模块实例），之后覆盖原件不影响它。link 另外屏蔽 dot 写（`alias.x = v` → `TypeError`）；import 的 dot 写允许（写进 import 实体的 `m_store`），落到嵌套别名槽位上的写会丢弃该句柄、值取而代之。
 
-link 模块的内部数据对脚本**完全屏蔽**。area 实例/命名空间（挂在 link 下、持有宿主对象的 anyptr）**允许删除**——删除即销毁宿主对象（anyptr 析构 → 宿主对象被删）；**函数（callable）与数据变量禁止删除**。实例/命名空间删除后，脚本再访问该路径会抛错。
+link 模块的内部数据对脚本**完全屏蔽**。area 实例/命名空间（挂在 link 下、持有宿主对象的 anyptr）**允许移除**——移除即销毁宿主对象（anyptr 析构 → 宿主对象被删）；**函数（callable）与数据变量禁止移除**。实例/命名空间移除后，脚本再访问该路径会抛错。
 
 | 目标 | 写法 | 行为 |
 |------|------|------|
-| area 实例 | `delete b.inst` / `delete @("b.inst")` | ✅ 允许删除（宿主对象销毁） |
-| area 命名空间 | `delete b.fs` | ✅ 允许删除（同实例） |
-| link/area 函数 | `delete ts.set` / `delete b.fs.open` | ❌ TypeError（callable 非对象，禁删） |
-| link 数据变量 | `delete ts.data_x` | ❌ TypeError（link 数据屏蔽） |
-| area 数据变量 | `delete b.at_f` | ❌ TypeError（非对象、非 callable） |
-| 定位 dot | `delete .ts.data_x` | ❌ TypeError（同普通 dot） |
-| @ 反射 | `delete @("ts.data_x")` | ❌ TypeError（@ 与直接语法一致） |
+| area 实例 | `remove b.inst` / `remove @("b.inst")` | ✅ 允许移除（宿主对象销毁） |
+| area 命名空间 | `remove b.fs` | ✅ 允许移除（同实例） |
+| link/area 函数 | `remove ts.set` / `remove b.fs.open` | ❌ TypeError（callable 非对象，禁删） |
+| link 数据变量 | `remove ts.data_x` | ❌ TypeError（link 数据屏蔽） |
+| area 数据变量 | `remove b.at_f` | ❌ TypeError（非对象、非 callable） |
+| 定位 dot | `remove .ts.data_x` | ❌ TypeError（同普通 dot） |
+| @ 反射 | `remove @("ts.data_x")` | ❌ TypeError（@ 与直接语法一致） |
 
-> **`@` 与直接语法语义完全一致**：`delete @("b.x")` ≡ `delete b.x`。`@` 只是间接寻址，不改变操作的语义。
+> **`@` 与直接语法语义完全一致**：`remove @("b.x")` ≡ `remove b.x`。`@` 只是间接寻址，不改变操作的语义。
 >
 > **原生互操作**：上面这些脚本层限制对原生代码**全部不适用**——不同 link 模块的 C++ 函数可以互相通过 `iload`/`remove` 触达对方的数据；数据屏蔽只作用于脚本层。
 
@@ -1703,7 +1692,7 @@ AScript 通过 `$thd_xxx` 扩展函数支持多线程。每个线程持有独立
 | `$thd_create(source, params?, path?)` | 创建线程，返回 handle（anyptr） |
 | `$thd_join(handle)` | 阻塞等待线程结束，返回子引擎 exec 结果 |
 | `$thd_running(handle)` | 查询线程是否仍在运行 |
-| `delete handle` | 强制中断 + 回收（触发析构函数） |
+| `handle = null;` | 释放句柄，强制中断 + 回收（触发析构函数） |
 
 - **source**（必填）：源码字符串，简单语句以 `;` 结尾（复合语句以 `}` 收尾即可）
 - **params**（可选 map）：键值对写入子引擎根作用域，子脚本可直接用变量名访问
@@ -1721,7 +1710,7 @@ while (!$kv_has("child.ready")) { $sys_sleep(10); }
 $kv_store("parent.greet", "hello");
 while (!$kv_has("child.ack")) { $sys_sleep(10); }
 $thd_join(h);
-delete h;
+h = null;
 ```
 
 ## 14.3 注意事项
@@ -1729,7 +1718,7 @@ delete h;
 - **值传递语义**：params map 写入子引擎根作用域；`$thd_create` 自身不校验字面量，anyptr 也照传（要跨线程共享状态用 `$kv`——`$kv_store`/`$kv_cas` 拒绝 anyptr → TypeError）
 - **字符串拼接**：AScript 用 `+` 拼接字符串（与数值加法共用 `+`）
 - **分号**：简单语句（赋值/调用/声明等）必须以 `;` 结尾，否则 ParseError；复合语句（`if`/`while`/`for`/`def`/块）以 `}` 收尾，不要求尾分号
-- **生命周期**：`delete handle` 触发析构：中断运行中引擎 → join 线程 → 销毁引擎；不 delete 也完整回收——句柄随引擎销毁时释放（interrupt → join → destroy），只是推迟到那时
+- **生命周期**：`h = null;`（或离开块作用域）触发析构：中断运行中引擎 → join 线程 → 销毁引擎；不手动覆盖也完整回收——句柄随引擎销毁时释放（interrupt → join → destroy），只是推迟到那时
 - **hook/pipe 继承**：子引擎继承父引擎的 hook 和 pipe 配置；如果父引擎的 pipe 回调绑定到 GUI 线程，子线程调用时需确保线程安全
 
 ---
@@ -1742,9 +1731,11 @@ AScript -e 'code...'           # 执行内联代码
 AScript -c file.axc            # 编译为 .axp
 AScript -c -e 'code...'        # 编译内联代码
 AScript -c -o out.axp f.axc    # 指定编译输出
+AScript -c -z --target both f.axc # 压缩并同时写入字节码与 AST
 AScript -c --embed f.axc       # 自包含编译
 AScript -x file.axp            # 执行编译码
 AScript -j file.axc            # 打印 AST
+AScript -b file.axc            # 打印字节码反汇编（配合 --no-opt 看未优化指令）
 AScript -i                     # 交互式 REPL
 AScript -p /path -p /lib       # 添加搜索路径
 AScript --overflow-check       # 启用溢出检查
@@ -1760,8 +1751,8 @@ AScript -h                     # 帮助
 
 规则：
 
-- `-c` / `-x` / `-j` 互斥，同时给出报错
-- `-o` 与 `--embed` 仅配合 `-c` 生效（其他模式报错）
+- `-c` / `-x` / `-j` / `-b` / `-f` 互斥，同时给出报错
+- `-o`、`-z/--compress`、`--target` 与 `--embed` 仅配合 `-c` 生效（其他模式报错）
 - 未知选项 / 缺参数 / 数值非法 → stderr 报错 + 退出码 2
 - 脚本执行失败 → 退出码 = 引擎错误码（如 ParseError=11、RuntimeError=16；§8.8 表只列类型不列数字）
 - 编译失败 → 退出码 16（CLI 对编译失败的固定返回，与错误类型无关）

@@ -18,6 +18,8 @@
         <file alias="ui/icons/check.svg">icons/check.svg</file>
         <file alias="ui/icons/chevron-down.svg">icons/chevron-down.svg</file>
         <file alias="ui/icons/chevron-up.svg">icons/chevron-up.svg</file>
+        <file alias="ui/icons/chevron-left.svg">icons/chevron-left.svg</file>
+        <file alias="ui/icons/chevron-right.svg">icons/chevron-right.svg</file>
         <file alias="ui/icons/copy.svg">icons/copy.svg</file>
         <file alias="ui/icons/trash.svg">icons/trash.svg</file>
         <file alias="ui/icons/stop.svg">icons/stop.svg</file>

@@ -23,4 +23,4 @@ $io_print("io: B says — %1\n", bye);
 
 $thd_join(h);
 $io_print("io: B thread joined, done\n");
-delete h;
+h = null;

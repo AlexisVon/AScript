@@ -19,6 +19,7 @@
 #include "QScriptProject.h"
 #include "QScriptSetting.h"
 #include "ScriptEditor.h"
+#include "SearchPanel.h"
 #include "Settings.h"
 #include "debug/PerfSampler.h"
 #include "debug/VariablesModel.h"
@@ -30,11 +31,14 @@
 #include <QBrush>
 #include <QCloseEvent>
 #include <QColor>
-#include <QInputDialog>
 #include <QDesktopServices>
 #include <QDockWidget>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QEvent>
+#include <QMimeData>
+#include <QUrl>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QFile>
@@ -50,7 +54,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
-#include <QInputDialog>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -58,12 +62,15 @@
 #include <QMessageBox>
 #include <QPalette>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSettings>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
@@ -103,6 +110,24 @@ namespace {
                          : QStringLiteral("作用域: 帧 ") + _name;
     }
 
+    // apply_editor_breakpoints — push BreakpointStore kinds (normal/conditional/log/disabled) to the gutter
+    void apply_editor_breakpoints(ScriptEditor* _ed, const QString& _path) {
+        if (!_ed) return;
+        QMap<int, ScriptEditor::BreakpointKind> kinds;
+        const auto& store = BreakpointStore::instance();
+        for (int row : store.lines(_path)) {
+            if (!store.isEnabled(_path, row))
+                kinds.insert(row, ScriptEditor::BreakpointKind::Disabled);
+            else if (!store.log(_path, row).isEmpty())
+                kinds.insert(row, ScriptEditor::BreakpointKind::Log);
+            else if (!store.condition(_path, row).isEmpty())
+                kinds.insert(row, ScriptEditor::BreakpointKind::Conditional);
+            else
+                kinds.insert(row, ScriptEditor::BreakpointKind::Normal);
+        }
+        _ed->setBreakpoints(kinds);
+    }
+
     // AxpDock — read-only .axp dock: closing is a real delete (not dock-hide)
     class AxpDock : public QDockWidget {
     public:
@@ -121,6 +146,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     : QMainWindow(parent), ui(new Ui::QScriptMain) {
     ui->setupUi(this);
     setDockNestingEnabled(true);
+    setAcceptDrops(true);
 
     // Each dock is independent: reorderable by title bar drag (system title
     // bar kept), never floating. Collapse only via homebar toggle buttons.
@@ -207,6 +233,7 @@ QScriptMain::QScriptMain(QWidget* parent)
         m_openFiles->setDocuments(m_editorArea->openDocuments());
         QTimer::singleShot(0, this, fitFiles);
         updateWindowTitle();
+        updateEditorActions();
         if (!m_worker->isRunning() && !m_paused) updateStatusBar();
         if (m_debugBar != nullptr && m_debugBar->isVisible()) {
             const int top = debug_bar_top(m_editorArea) + 4;
@@ -229,6 +256,28 @@ QScriptMain::QScriptMain(QWidget* parent)
     m_sysLog->setMaximumBlockCount(2000);
     m_sysLog->document()->setDocumentMargin(6);
     ui->outputTabs->addTab(m_sysLog, "系统");
+
+    // directory / open-files search tab inside output dock
+    m_searchPanel = new SearchPanel;
+    m_searchPanel->setOpenDocsProvider([this] { return m_editorArea->hintDocuments(); });
+    connect(m_searchPanel, &SearchPanel::matchActivated, this,
+            [this](const QString& _path, int _line, int _col, int _len) {
+                openFile(_path);
+                if (ScriptEditor* ed = m_editorArea->currentEditor()) {
+                    QTextBlock b = ed->document()->findBlockByNumber(_line - 1);
+                    if (b.isValid()) {
+                        QTextCursor c(b);
+                        const int start = qMin(_col, b.text().size());
+                        const int end = qMin(_col + _len, b.text().size());
+                        c.setPosition(b.position() + start);
+                        c.setPosition(b.position() + end, QTextCursor::KeepAnchor);
+                        ed->setTextCursor(c);
+                        ed->centerCursor();
+                        ed->setFocus();
+                    }
+                }
+            });
+    ui->outputTabs->addTab(m_searchPanel, "搜索");
 
     // debug dock panes: variables on top, call stack / modules below
     m_varsModel = new VariablesModel(this);
@@ -283,11 +332,122 @@ QScriptMain::QScriptMain(QWidget* parent)
     threadLay->addWidget(m_threadLabel);
     threadLay->addWidget(m_threadTree);
 
-    auto* lowerRight = new QSplitter(Qt::Vertical);
-    lowerRight->addWidget(m_debugTree);
-    lowerRight->addWidget(threadPane);
-    lowerRight->setStretchFactor(0, 1);
-    lowerRight->setStretchFactor(1, 1);
+    // breakpoints tab: unified list with enable toggle, jump, delete and clear-all
+    auto* bpPane = new QWidget;
+    auto* bpLay = new QVBoxLayout(bpPane);
+    bpLay->setContentsMargins(0, 0, 0, 0);
+    bpLay->setSpacing(2);
+    auto* bpBar = new QHBoxLayout;
+    bpBar->setContentsMargins(4, 2, 4, 0);
+    bpBar->setSpacing(4);
+    auto* bpHint = new QLabel(QStringLiteral("全部断点"), bpPane);
+    bpHint->setStyleSheet(QStringLiteral("color:#a89984;"));
+    auto* bpClearBtn = new QToolButton(bpPane);
+    bpClearBtn->setIcon(gui::icons::load(QStringLiteral("trash")));
+    bpClearBtn->setIconSize(QSize(13, 13));
+    bpClearBtn->setFixedSize(20, 20);
+    bpClearBtn->setToolTip(QStringLiteral("清空所有断点"));
+    bpClearBtn->setAutoRaise(true);
+    bpClearBtn->setCursor(Qt::PointingHandCursor);
+    bpBar->addWidget(bpHint);
+    bpBar->addStretch();
+    bpBar->addWidget(bpClearBtn);
+    bpLay->addLayout(bpBar);
+
+    m_bpTree = new QTreeWidget(bpPane);
+    m_bpTree->setColumnCount(2);
+    m_bpTree->setHeaderLabels({QStringLiteral("位置"), QStringLiteral("条件/日志")});
+    m_bpTree->setRootIsDecorated(false);
+    m_bpTree->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_bpTree->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_bpTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_bpTree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_bpTree->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    bpLay->addWidget(m_bpTree, 1);
+
+    connect(bpClearBtn, &QToolButton::clicked, this, [this] {
+        if (!BreakpointStore::instance().hasAny()) return;
+        const auto entries = BreakpointStore::instance().all();
+        BreakpointStore::instance().clearAll();
+        QSet<QString> paths;
+        for (const auto& e : entries) paths.insert(e.path);
+        for (const QString& p : paths) m_worker->syncBreakpoints(p);
+        apply_editor_breakpoints(m_editorArea->currentEditor(), m_editorArea->currentPath());
+        refreshBreakpointList();
+        logSys(QStringLiteral("已清空所有断点"));
+    });
+    connect(m_bpTree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* _item, int _col) {
+        if (m_bpRefreshing || !_item || _col != 0) return;
+        const QString path = _item->data(0, Qt::UserRole).toString();
+        const int line = _item->data(0, Qt::UserRole + 1).toInt();
+        const bool on = _item->checkState(0) == Qt::Checked;
+        BreakpointStore::instance().setEnabled(path, line, on);
+        m_worker->syncBreakpoints(path);
+        if (QFileInfo(m_editorArea->currentPath()).canonicalFilePath() == QFileInfo(path).canonicalFilePath())
+            apply_editor_breakpoints(m_editorArea->currentEditor(), m_editorArea->currentPath());
+    });
+    connect(m_bpTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* _item, int) {
+        if (!_item) return;
+        const QString path = _item->data(0, Qt::UserRole).toString();
+        const int line = _item->data(0, Qt::UserRole + 1).toInt();
+        if (path.isEmpty() || line <= 0) return;
+        openFile(path);
+        if (ScriptEditor* ed = m_editorArea->currentEditor()) {
+            ed->gotoLine(line);
+            ed->setFocus();
+        }
+    });
+    connect(m_bpTree, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& _pos) {
+        QTreeWidgetItem* item = m_bpTree->itemAt(_pos);
+        if (!item) return;
+        const QString path = item->data(0, Qt::UserRole).toString();
+        const int line = item->data(0, Qt::UserRole + 1).toInt();
+        QMenu menu(this);
+        QAction* condAct = menu.addAction(QStringLiteral("编辑条件…"));
+        QAction* logAct = menu.addAction(QStringLiteral("编辑日志…"));
+        menu.addSeparator();
+        QAction* delAct = menu.addAction(QStringLiteral("删除断点"));
+        QAction* picked = menu.exec(m_bpTree->viewport()->mapToGlobal(_pos));
+        if (picked == condAct) {
+            gui::promptText(this, QStringLiteral("条件断点"),
+                            QStringLiteral("例如 i == 5（局部变量优先；留空删除）："),
+                            BreakpointStore::instance().condition(path, line),
+                            [this, path, line](const QString& _text) {
+                                BreakpointStore::instance().setCondition(path, line, _text);
+                                m_worker->syncBreakpoints(path);
+                                if (QFileInfo(m_editorArea->currentPath()).canonicalFilePath() ==
+                                    QFileInfo(path).canonicalFilePath())
+                                    apply_editor_breakpoints(m_editorArea->currentEditor(),
+                                                             m_editorArea->currentPath());
+                                refreshBreakpointList();
+                            });
+        } else if (picked == logAct) {
+            gui::promptText(this, QStringLiteral("日志断点"),
+                            QStringLiteral("命中时打印（留空则删除该日志）："),
+                            BreakpointStore::instance().log(path, line),
+                            [this, path, line](const QString& _text) {
+                                BreakpointStore::instance().setLog(path, line, _text);
+                                m_worker->syncBreakpoints(path);
+                                if (QFileInfo(m_editorArea->currentPath()).canonicalFilePath() ==
+                                    QFileInfo(path).canonicalFilePath())
+                                    apply_editor_breakpoints(m_editorArea->currentEditor(),
+                                                             m_editorArea->currentPath());
+                                refreshBreakpointList();
+                            });
+        } else if (picked == delAct) {
+            BreakpointStore::instance().remove(path, line);
+            m_worker->syncBreakpoints(path);
+            if (QFileInfo(m_editorArea->currentPath()).canonicalFilePath() == QFileInfo(path).canonicalFilePath())
+                apply_editor_breakpoints(m_editorArea->currentEditor(), m_editorArea->currentPath());
+            refreshBreakpointList();
+        }
+    });
+
+    auto* lowerRight = new QTabWidget;
+    lowerRight->setDocumentMode(true);
+    lowerRight->addTab(m_debugTree, QStringLiteral("模块"));
+    lowerRight->addTab(threadPane, QStringLiteral("线程"));
+    lowerRight->addTab(bpPane, QStringLiteral("断点"));
 
     auto* lowerSplit = new QSplitter(Qt::Horizontal);
     lowerSplit->addWidget(m_debugStack);
@@ -345,7 +505,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     connect(m_worker, &EngineObject::consoleReady, this, [this] {
         m_consoleActive = true;
         m_terminal->setInputVisible(true);
-        m_statusLabel->setText(QStringLiteral("控制台就绪"));
+        setStatus(QStringLiteral("控制台就绪"), "running");
         m_interruptAction->setEnabled(true);
         m_runAction->setEnabled(false);
         m_runNoDebugAction->setEnabled(false);
@@ -362,7 +522,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     connect(m_worker, &EngineObject::inputRequested, this, [this] {
         m_terminal->append(">>> ");
         m_terminal->setInputVisible(true);
-        m_statusLabel->setText("等待输入…");
+        setStatus(QStringLiteral("等待输入…"), "paused");
     });
     connect(m_worker, &EngineObject::execResult, this, [this](const QString& _val, qint64 _us, bool _ok, int _err) {
         // format elapsed time
@@ -396,7 +556,7 @@ QScriptMain::QScriptMain(QWidget* parent)
         m_debugBar->hide();
         resetSkipTrap();
         if (_ok) updateStatusBar(); // back to the startup-project hint
-        else m_statusLabel->setText("运行失败");
+        else setStatus(QStringLiteral("运行失败"), "error");
         if (!_msg.isEmpty()) m_terminal->append(_msg + "\n");
         m_runAction->setEnabled(true);
         m_runNoDebugAction->setEnabled(true);
@@ -427,7 +587,7 @@ QScriptMain::QScriptMain(QWidget* parent)
         m_runAction->setText("继续(&F5)");
         m_interruptAction->setEnabled(true);
         applyPauseState(true);
-        m_statusLabel->setText("暂停中…");
+        setStatus(QStringLiteral("暂停中…"), "paused");
         setStepActionsEnabled(false); // focusChanged enables them for a main-thread focus
         m_runToCursorAction->setEnabled(false);
     });
@@ -454,7 +614,7 @@ QScriptMain::QScriptMain(QWidget* parent)
                 if (!_label.isEmpty()) text += QLatin1Char(' ') + _label;
                 if (!_args.isEmpty()) text += QStringLiteral(": ") + _args;
                 logSys(text);
-                m_statusLabel->setText(text);
+                setStatus(text, "paused");
             });
     connect(m_threadTree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* _item, int) {
         if (_item) m_worker->setFocusThread(_item->data(0, Qt::UserRole).toULongLong());
@@ -511,7 +671,7 @@ QScriptMain::QScriptMain(QWidget* parent)
             m_editorArea->clearExecutionLines();
             return;
         }
-        m_statusLabel->setText(QString("暂停于 行 %1").arg(_row));
+        setStatus(QStringLiteral("暂停于 行 %1").arg(_row), "paused");
         // .axp run: breakpointFrames already locked the .axp dock to the module;
         // skip openFile (the .axp binary is not a source file)
         if (!m_runningAxp.isEmpty()) return;
@@ -535,7 +695,7 @@ QScriptMain::QScriptMain(QWidget* parent)
         }
         m_terminal->append(_line + "\n");
         m_worker->submitInput(_line);
-        m_statusLabel->setText("运行中…");
+        setStatus(QStringLiteral("运行中…"), "running");
     });
     connect(m_editorArea, &EditorArea::breakpointToggled, this, [this](const QString& _path, int _row) {
         if (_path.isEmpty()) {
@@ -543,26 +703,31 @@ QScriptMain::QScriptMain(QWidget* parent)
             return;
         }
         const bool on = BreakpointStore::instance().toggle(_path, _row);
-        if (ScriptEditor* ed = m_editorArea->currentEditor())
-            ed->setBreakpoints(BreakpointStore::instance().lines(_path));
+        apply_editor_breakpoints(m_editorArea->currentEditor(), _path);
+        refreshBreakpointList();
         m_worker->syncBreakpoints(_path);
         logSys(QStringLiteral("%1断点 %2:%3").arg(on ? QStringLiteral("设置") : QStringLiteral("删除"), QFileInfo(_path).fileName()).arg(_row));
     });
     connect(m_editorArea, &EditorArea::runRequested, this, [this] { runCurrent(false); });
     connect(m_editorArea, &EditorArea::astRequested, this, &QScriptMain::showAst);
+    connect(m_editorArea, &EditorArea::bcRequested, this, &QScriptMain::showBc);
     connect(m_editorArea, &EditorArea::formatRequested, this, &QScriptMain::formatCurrent);
     connect(m_editorArea, &EditorArea::newRequested, this, &QScriptMain::newDocument);
     connect(m_editorArea, &EditorArea::openFileRequested, this, &QScriptMain::openFileDialog);
     connect(m_editorArea, &EditorArea::openDirRequested, this, &QScriptMain::openDirDialog);
+    connect(m_editorArea, &EditorArea::openProjectRequested, this, &QScriptMain::openProjectDialog);
     connect(m_editorArea, &EditorArea::recentRequested, this, &QScriptMain::openRecent);
+    connect(m_editorArea, &EditorArea::fileReloaded, this, [this](const QString& _path) {
+        logSys(QStringLiteral("已自动重载外部修改: ") + _path);
+    });
     // editor ↔ file tree sync: tab switch → select in tree + raise .axp dock + select .axp sub-item
     connect(m_editorArea, &EditorArea::currentFileChanged, this, [this](const QString& _path) {
         if (m_dir.isEmpty() && !_path.isEmpty() && m_mode == WorkMode::None)
             m_mode = WorkMode::File;
         updateWindowTitle();
+        updateEditorActions();
         if (!m_worker->isRunning() && !m_paused) updateStatusBar();
-        if (ScriptEditor* ed = m_editorArea->currentEditor())
-            ed->setBreakpoints(BreakpointStore::instance().lines(_path));
+        apply_editor_breakpoints(m_editorArea->currentEditor(), _path);
         m_fileTree->selectFile(_path);
         // clear selection in all .axp docks; re-select below if current tab is .axp
         for (auto it = m_axpDocks.constBegin(); it != m_axpDocks.constEnd(); ++it) {
@@ -615,12 +780,12 @@ QScriptMain::QScriptMain(QWidget* parent)
     connect(m_axForm, &QScriptProject::saved, this, [this](const QString& _path) {
         activateProject(_path, false);
         logSys("已保存 .ax 配置: " + _path);
-        setStatusMessage("已保存 .ax 配置: " + QFileInfo(_path).fileName());
+        setStatus("已保存 .ax 配置: " + QFileInfo(_path).fileName(), "idle");
     });
 
     // status bar: wrap-aware cursor position of the current editor
     connect(m_editorArea, &EditorArea::cursorPosChanged, this, [this](int _row, int _col) {
-        m_posLabel->setText(QString("行 %1, 列 %2").arg(_row).arg(_col));
+        m_posBtn->setText(QString("行 %1, 列 %2").arg(_row).arg(_col));
     });
 
     // language reference dock — chapter tree + generated function manual, built on first show
@@ -670,8 +835,10 @@ QScriptMain::QScriptMain(QWidget* parent)
     buildDebugBar();
     buildStatusBar();
     buildHomeBar();
+    refreshBreakpointList();
     restoreLayout();
     updateModeUi();
+    updateEditorActions();
 }
 
 QScriptMain::~QScriptMain() {
@@ -701,18 +868,56 @@ bool QScriptMain::eventFilter(QObject* _obj, QEvent* _ev) {
     if (_obj == m_editorArea && _ev->type() == QEvent::Resize && m_debugBar != nullptr &&
         m_debugBar->isVisible())
         m_debugBar->set_rect(m_editorArea->rect(), true); // clamps the current position
+    if (_obj == m_gotoSpin && _ev->type() == QEvent::KeyPress) {
+        auto* ke = static_cast<QKeyEvent*>(_ev);
+        if (ke->key() == Qt::Key_Escape) {
+            m_gotoPanel->hide();
+            if (ScriptEditor* ed = m_editorArea->currentEditor()) ed->setFocus();
+            return true;
+        }
+        if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) {
+            const int row = m_gotoSpin->value();
+            m_gotoPanel->hide();
+            if (ScriptEditor* ed = m_editorArea->currentEditor()) {
+                ed->gotoLine(row);
+                ed->setFocus();
+            }
+            return true;
+        }
+    }
     return QMainWindow::eventFilter(_obj, _ev);
+}
+
+void QScriptMain::dragEnterEvent(QDragEnterEvent* _e) {
+    if (_e->mimeData()->hasUrls()) {
+        for (const QUrl& url : _e->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                _e->acceptProposedAction();
+                return;
+            }
+        }
+    }
+}
+
+void QScriptMain::dropEvent(QDropEvent* _e) {
+    for (const QUrl& url : _e->mimeData()->urls()) {
+        if (!url.isLocalFile()) continue;
+        const QString path = url.toLocalFile();
+        if (QFileInfo::exists(path)) openRecent(path);
+    }
+    _e->acceptProposedAction();
 }
 
 void QScriptMain::openFile(const QString& _path) {
     applyDockLayout();
     if (!m_editorArea->openFile(_path)) {
-        m_statusLabel->setText("无法打开 " + _path);
+        setStatus("无法打开 " + _path, "error");
         logSys("打开失败: " + _path);
     } else {
         logSys("打开: " + _path);
         if (m_dir.isEmpty()) m_mode = WorkMode::File;
         updateWindowTitle();
+        updateEditorActions();
         if (!m_worker->isRunning() && !m_paused) updateStatusBar();
     }
 }
@@ -763,6 +968,8 @@ void QScriptMain::applySettingsFromConfig() {
     m_debugVars->setFont(outFont);
     m_debugStack->setFont(outFont);
     m_threadTree->setFont(outFont);
+    if (m_bpTree) m_bpTree->setFont(outFont);
+    if (m_searchPanel) m_searchPanel->applySettings();
     m_terminal->applySettings();
     if (m_perfMem) m_perfMem->setLimit(static_cast<double>(Settings::runMemBytes()));
     if (m_langRef) m_langRef->applySettings();
@@ -813,6 +1020,13 @@ void QScriptMain::openDirDialog() {
     openDir(path);
 }
 
+void QScriptMain::openProjectDialog() {
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("打开项目"), QString(), QStringLiteral("*.ax"));
+    if (path.isEmpty()) return;
+    Settings::addRecentPath(QFileInfo(path).absoluteFilePath());
+    openProject(path);
+}
+
 void QScriptMain::openProject(const QString& _axPath) {
     applyDockLayout();
     const QString abs = QFileInfo(_axPath).absoluteFilePath();
@@ -849,6 +1063,7 @@ void QScriptMain::openDir(const QString& _path) {
     m_mode = WorkMode::Folder;
     clearProject();
     m_fileTree->setRootPath(m_dir);
+    if (m_searchPanel) m_searchPanel->setRootDir(m_dir);
     updateModeUi(); // folder baseline; a project or parse error may replace it
     scanAx(m_dir); // may switch to Project and open main
     refreshHintContext(); // folder context when no project was activated
@@ -901,10 +1116,18 @@ void QScriptMain::openAxpView(const QString& _path) {
     enum AxpView { V_Main = 0,
                    V_Hint,
                    V_Module,
-                   V_Info };
-    auto* mainItem = new QTreeWidgetItem(root);
-    mainItem->setText(0, "[::]");
-    mainItem->setData(0, Qt::UserRole, V_Main);
+                   V_Info,
+                   V_MainAst };
+    if (v.has_bc) {
+        auto* mainItem = new QTreeWidgetItem(root);
+        mainItem->setText(0, v.has_ast ? QStringLiteral("[::] (bc)") : QStringLiteral("[::]"));
+        mainItem->setData(0, Qt::UserRole, V_Main);
+    }
+    if (v.has_ast) {
+        auto* astItem = new QTreeWidgetItem(root);
+        astItem->setText(0, v.has_bc ? QStringLiteral("[::] (ast)") : QStringLiteral("[::]"));
+        astItem->setData(0, Qt::UserRole, V_MainAst);
+    }
 
     if (v.has_hint) {
         auto* hintItem = new QTreeWidgetItem(root);
@@ -928,7 +1151,9 @@ void QScriptMain::openAxpView(const QString& _path) {
     infoItem->setData(0, Qt::UserRole, V_Info);
     // dump texts cached on the dock — shared by double click and T11 lockAxpView
     QVariantMap texts;
-    texts["main"] = QString::fromStdString(v.main_text);
+    if (v.has_bc) texts["bc"] = QString::fromStdString(v.bc_text);
+    if (v.has_ast) texts["ast"] = QString::fromStdString(v.ast_text);
+    texts["modIsAst"] = v.has_ast;
     texts["info"] = QString::fromStdString(v.info_text);
     if (v.has_hint) texts["hint"] = QString::fromStdString(v.hint_text);
     for (const auto& kv : v.modules)
@@ -952,9 +1177,14 @@ void QScriptMain::openAxpTab(QTreeWidget* _tree, QTreeWidgetItem* _item) {
     QString title, text;
     EditorArea::ViewKind kind = EditorArea::Plain;
     switch (_item->data(0, Qt::UserRole).toInt()) {
-    case 0: // V_Main
-        title = "[::]";
-        text = texts.value("main").toString();
+    case 0: // V_Main (bc)
+        title = texts.contains("ast") ? "[::] (bc)" : "[::]";
+        text = texts.value("bc").toString();
+        kind = EditorArea::Bc;
+        break;
+    case 4: // V_MainAst
+        title = texts.contains("bc") ? "[::] (ast)" : "[::]";
+        text = texts.value("ast").toString();
         kind = EditorArea::Ast;
         break;
     case 1: // V_Hint
@@ -966,7 +1196,7 @@ void QScriptMain::openAxpTab(QTreeWidget* _tree, QTreeWidgetItem* _item) {
         const QString key = _item->data(0, Qt::UserRole + 1).toString();
         title = "modules/" + key;
         text = texts.value("mod:" + key).toString();
-        kind = EditorArea::Ast;
+        kind = texts.value("modIsAst").toBool() ? EditorArea::Ast : EditorArea::Bc;
         break;
     }
     case 3: // V_Info
@@ -996,7 +1226,7 @@ void QScriptMain::lockAxpView(const QString& _axpPath, const QString& _key, cons
     for (int i = 0; i < root->childCount() && !target; i++) {
         QTreeWidgetItem* c = root->child(i);
         if (_key == "@::") {
-            if (c->text(0) == "[::]") target = c;
+            if (c->text(0).startsWith("[::]")) target = c;
         } else if (c->text(0).startsWith("modules")) {
             for (int j = 0; j < c->childCount() && !target; j++)
                 if (c->child(j)->data(0, Qt::UserRole + 1).toString() == _key) target = c->child(j);
@@ -1091,6 +1321,7 @@ void QScriptMain::closeFolder() {
     m_dir.clear();
     refreshHintContext();
     m_fileTree->clearRoot();
+    if (m_searchPanel) m_searchPanel->setRootDir(QString());
     ui->dockFiles->setVisible(false);
     m_mode = m_editorArea->count() > 0 ? WorkMode::File : WorkMode::None;
     updateModeUi();
@@ -1102,6 +1333,20 @@ void QScriptMain::updateModeUi() {
     updateWindowTitle();
     updateDockTitle();
     updateStatusBar();
+}
+
+void QScriptMain::updateEditorActions() {
+    const bool hasTab = m_editorArea && m_editorArea->count() > 0;
+    const bool hasEd = m_editorArea && m_editorArea->currentEditor() != nullptr;
+    if (QAction* a = m_actionById.value(QStringLiteral("file.close"))) a->setEnabled(hasTab);
+    static const char* kEdActions[] = {
+        "file.save", "file.saveAs", "file.saveAll", "edit.undo", "edit.redo",
+        "edit.cut", "edit.copy", "edit.paste", "edit.comment", "edit.find",
+        "edit.replace", "edit.gotoLine", "edit.gotoDef", "edit.navBack",
+        "view.ast", "tool.format"};
+    for (const char* id : kEdActions)
+        if (QAction* a = m_actionById.value(QLatin1String(id))) a->setEnabled(hasEd);
+    if (m_posBtn) m_posBtn->setVisible(hasEd);
 }
 
 void QScriptMain::updateWindowTitle() {
@@ -1157,12 +1402,21 @@ QString QScriptMain::modeText() const {
 void QScriptMain::updateStatusBar() {
     if (m_mode == WorkMode::File && m_editorArea && m_editorArea->count() == 0)
         m_mode = WorkMode::None;
-    m_statusLabel->setText(modeText());
+    setStatus(modeText(), "idle");
+}
+
+void QScriptMain::setStatus(const QString& _msg, const char* _state) {
+    m_statusLabel->setText(_msg);
+    const QString st = QLatin1String(_state);
+    if (m_statusLabel->property("state").toString() == st) return;
+    m_statusLabel->setProperty("state", st);
+    m_statusLabel->style()->unpolish(m_statusLabel);
+    m_statusLabel->style()->polish(m_statusLabel);
 }
 
 // setStatusMessage — transient status text (errors / notices)
 void QScriptMain::setStatusMessage(const QString& _msg) {
-    m_statusLabel->setText(_msg);
+    setStatus(_msg, "error");
 }
 
 void QScriptMain::showFileProps(const QString& _path) {
@@ -1186,13 +1440,11 @@ void QScriptMain::buildMenus() {
     QAction* openAct = fileMenu->addAction("打开文件(&O)…", this, &QScriptMain::openFileDialog);
     reg(openAct, "file.open");
     fileMenu->addAction("打开目录(&D)…", this, &QScriptMain::openDirDialog);
-    fileMenu->addAction("打开项目(&P)…", this, [this] {
-        const QString path = QFileDialog::getOpenFileName(this, "打开项目", QString(), "*.ax");
-        if (path.isEmpty()) return;
-        Settings::addRecentPath(QFileInfo(path).absoluteFilePath());
-        openProject(path);
-    });
+    fileMenu->addAction("打开项目(&P)…", this, &QScriptMain::openProjectDialog);
     bind(fileMenu->addAction("保存(&S)"), "file.save", [this] { m_editorArea->saveCurrent(); });
+    bind(fileMenu->addAction("另存为(&A)…"), "file.saveAs", [this] { m_editorArea->saveAsCurrent(); });
+    bind(fileMenu->addAction("全部保存(&L)"), "file.saveAll", [this] { m_editorArea->saveAll(); });
+    bind(fileMenu->addAction("关闭标签(&W)"), "file.close", [this] { m_editorArea->closeCurrent(); });
     fileMenu->addSeparator();
     m_closeProjectAction = fileMenu->addAction("关闭工程(&C)", this, &QScriptMain::closeProject);
     m_closeFolderAction = fileMenu->addAction("关闭文件夹(&F)", this, &QScriptMain::closeFolder);
@@ -1212,6 +1464,20 @@ void QScriptMain::buildMenus() {
     bind(editMenu->addAction("剪切(&T)"), "edit.cut", editSlot(&QPlainTextEdit::cut));
     bind(editMenu->addAction("复制(&C)"), "edit.copy", editSlot(&QPlainTextEdit::copy));
     bind(editMenu->addAction("粘贴(&P)"), "edit.paste", editSlot(&QPlainTextEdit::paste));
+    editMenu->addSeparator();
+    bind(editMenu->addAction("切换行注释"), "edit.comment",
+         [this] { if (ScriptEditor* ed = m_editorArea->currentEditor()) ed->toggleComment(); });
+    editMenu->addSeparator();
+    bind(editMenu->addAction("查找(&F)"), "edit.find",
+         [this] { if (ScriptEditor* ed = m_editorArea->currentEditor()) ed->openFindBar(false); });
+    bind(editMenu->addAction("替换(&H)"), "edit.replace",
+         [this] { if (ScriptEditor* ed = m_editorArea->currentEditor()) ed->openFindBar(true); });
+    bind(editMenu->addAction("在目录中搜索…"), "edit.findInFiles", [this] { openSearchInFiles(); });
+    bind(editMenu->addAction("跳转到行(&G)…"), "edit.gotoLine", [this] { gotoLineDialog(); });
+    bind(editMenu->addAction("跳转到定义"), "edit.gotoDef",
+         [this] { if (ScriptEditor* ed = m_editorArea->currentEditor()) ed->gotoDefinition(); });
+    bind(editMenu->addAction("返回上一位置"), "edit.navBack",
+         [this] { if (ScriptEditor* ed = m_editorArea->currentEditor()) ed->navigateBack(); });
 
     QMenu* runMenu = menuBar()->addMenu("运行(&R)");
     m_runAction = runMenu->addAction("调试运行", this, [this] {
@@ -1257,7 +1523,7 @@ void QScriptMain::buildMenus() {
         ui->dockOutput->setVisible(true);
         showDebugBar();
         m_stopBtn->setEnabled(true);
-        m_statusLabel->setText(QStringLiteral("控制台启动中…"));
+        setStatus(QStringLiteral("控制台启动中…"), "running");
     });
     reg(m_consoleAction, "console.open");
     m_consoleResetAction = runMenu->addAction("重置控制台", this, [this] {
@@ -1287,19 +1553,21 @@ void QScriptMain::buildMenus() {
             return;
         }
         const int row = ed->textCursor().blockNumber() + 1;
-        bool ok = false;
-        const QString text = QInputDialog::getText(this, QStringLiteral("日志断点"),
-                                                   QStringLiteral("命中时打印（留空则删除该日志）："),
-                                                   QLineEdit::Normal,
-                                                   BreakpointStore::instance().log(path, row), &ok);
-        if (!ok) return;
-        BreakpointStore::instance().setLog(path, row, text);
-        ed->setBreakpoints(BreakpointStore::instance().lines(path));
-        m_worker->syncBreakpoints(path);
-        logSys(QStringLiteral("%1日志断点 %2:%3")
-                   .arg(text.isEmpty() ? QStringLiteral("删除") : QStringLiteral("设置"),
-                        QFileInfo(path).fileName())
-                   .arg(row));
+        gui::promptText(this, QStringLiteral("日志断点"),
+                        QStringLiteral("命中时打印（留空则删除该日志）："),
+                        BreakpointStore::instance().log(path, row),
+                        [this, path, row](const QString& _text) {
+                            BreakpointStore::instance().setLog(path, row, _text);
+                            if (QFileInfo(m_editorArea->currentPath()).canonicalFilePath() ==
+                                QFileInfo(path).canonicalFilePath())
+                                apply_editor_breakpoints(m_editorArea->currentEditor(), path);
+                            refreshBreakpointList();
+                            m_worker->syncBreakpoints(path);
+                            logSys(QStringLiteral("%1日志断点 %2:%3")
+                                       .arg(_text.isEmpty() ? QStringLiteral("删除") : QStringLiteral("设置"),
+                                            QFileInfo(path).fileName())
+                                       .arg(row));
+                        });
     });
     reg(m_logpointAction, "debug.logpoint");
     m_conditionAction = runMenu->addAction("条件断点（当前行）", this, [this] {
@@ -1310,19 +1578,21 @@ void QScriptMain::buildMenus() {
             return;
         }
         const int row = ed->textCursor().blockNumber() + 1;
-        bool ok = false;
-        const QString text = QInputDialog::getText(
-            this, QStringLiteral("条件断点"),
-            QStringLiteral("例如 i == 5（局部变量优先；留空删除）："), QLineEdit::Normal,
-            BreakpointStore::instance().condition(path, row), &ok);
-        if (!ok) return;
-        BreakpointStore::instance().setCondition(path, row, text);
-        ed->setBreakpoints(BreakpointStore::instance().lines(path));
-        m_worker->syncBreakpoints(path);
-        logSys(QStringLiteral("%1条件断点 %2:%3")
-                   .arg(text.isEmpty() ? QStringLiteral("删除") : QStringLiteral("设置"),
-                        QFileInfo(path).fileName())
-                   .arg(row));
+        gui::promptText(this, QStringLiteral("条件断点"),
+                        QStringLiteral("例如 i == 5（局部变量优先；留空删除）："),
+                        BreakpointStore::instance().condition(path, row),
+                        [this, path, row](const QString& _text) {
+                            BreakpointStore::instance().setCondition(path, row, _text);
+                            if (QFileInfo(m_editorArea->currentPath()).canonicalFilePath() ==
+                                QFileInfo(path).canonicalFilePath())
+                                apply_editor_breakpoints(m_editorArea->currentEditor(), path);
+                            refreshBreakpointList();
+                            m_worker->syncBreakpoints(path);
+                            logSys(QStringLiteral("%1条件断点 %2:%3")
+                                       .arg(_text.isEmpty() ? QStringLiteral("删除") : QStringLiteral("设置"),
+                                            QFileInfo(path).fileName())
+                                       .arg(row));
+                        });
     });
     reg(m_conditionAction, "debug.condition");
     runMenu->addSeparator();
@@ -1333,6 +1603,7 @@ void QScriptMain::buildMenus() {
 
     QMenu* toolMenu = menuBar()->addMenu("工具(&T)");
     bind(toolMenu->addAction("查看 AST(&A)"), "view.ast", [this] { showAst(); });
+    bind(toolMenu->addAction("查看字节码(&C)"), "view.bc", [this] { showBc(); });
     bind(toolMenu->addAction("编译(&B)…"), "tool.compile",
          [this] { openCompilePanel(QString(), false); });
     bind(toolMenu->addAction("格式化(&F)"), "tool.format", [this] { formatCurrent(); });
@@ -1358,6 +1629,26 @@ void QScriptMain::buildMenus() {
     QMenu* helpMenu = menuBar()->addMenu("帮助(&H)");
     helpMenu->addAction("语言参考(&L)", this, &QScriptMain::showLangRef);
     helpMenu->addAction("关于 AScript(&A)", this, &QScriptMain::about);
+
+    // compact run/debug/stop buttons in the menu bar top-right corner
+    m_runAction->setIcon(gui::icons::load(QStringLiteral("bug"), QColor(0xb8, 0xbb, 0x26)));
+    m_runNoDebugAction->setIcon(gui::icons::load(QStringLiteral("play"), QColor(0x8e, 0xc0, 0x7c)));
+    m_interruptAction->setIcon(gui::icons::load(QStringLiteral("stop"), QColor(0xfb, 0x49, 0x34)));
+    auto* corner = new QWidget(menuBar());
+    corner->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto* cornerLay = new QHBoxLayout(corner);
+    cornerLay->setContentsMargins(0, 1, 6, 1);
+    cornerLay->setSpacing(2);
+    for (QAction* act : {m_runAction, m_runNoDebugAction, m_interruptAction}) {
+        auto* btn = new QToolButton(corner);
+        btn->setDefaultAction(act);
+        btn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        btn->setIconSize(QSize(15, 15));
+        btn->setFixedSize(24, 22);
+        btn->setCursor(Qt::PointingHandCursor);
+        cornerLay->addWidget(btn);
+    }
+    menuBar()->setCornerWidget(corner, Qt::TopRightCorner);
 }
 
 void QScriptMain::buildDebugBar() {
@@ -1458,9 +1749,16 @@ void QScriptMain::showDebugBar() {
 
 void QScriptMain::buildStatusBar() {
     m_statusLabel = new QLabel("就绪", this);
+    m_statusLabel->setObjectName(QStringLiteral("statusLabel"));
+    m_statusLabel->setProperty("state", QStringLiteral("idle"));
     ui->statusbar->addWidget(m_statusLabel);
-    m_posLabel = new QLabel("行 1, 列 1", this);
-    ui->statusbar->addPermanentWidget(m_posLabel);
+    m_posBtn = new QToolButton(this);
+    m_posBtn->setObjectName(QStringLiteral("posButton"));
+    m_posBtn->setText(QStringLiteral("行 1, 列 1"));
+    m_posBtn->setToolTip(QStringLiteral("点击跳转到行 (Ctrl+G)"));
+    m_posBtn->setCursor(Qt::PointingHandCursor);
+    connect(m_posBtn, &QToolButton::clicked, this, &QScriptMain::gotoLineDialog);
+    ui->statusbar->addPermanentWidget(m_posBtn);
 }
 
 void QScriptMain::buildHomeBar() {
@@ -1569,7 +1867,7 @@ void QScriptMain::showLangRef() {
 void QScriptMain::showAst() {
     ScriptEditor* ed = m_editorArea->currentEditor();
     if (!ed) return;
-    if (ed->isAstMode()) { // "返回原文"
+    if (ed->isAstMode() && !ed->isBcMode()) { // "返回原文"
         ed->restoreSource();
         return;
     }
@@ -1584,17 +1882,119 @@ void QScriptMain::showAst() {
     ed->showAst(QString::fromStdString(ast)); // read-only AST view in the current doc
 }
 
-void QScriptMain::formatCurrent() {
+void QScriptMain::showBc() {
     ScriptEditor* ed = m_editorArea->currentEditor();
-    if (!ed || ed->isAstMode()) return;
+    if (!ed) return;
+    if (ed->isBcMode()) {
+        ed->restoreSource();
+        return;
+    }
     const std::string src = ed->toPlainText().toStdString();
     alx::bytes b(src);
-    const std::string fmt = alx::script::engine::prtfmt(alx::bytes_view(b)).to_string();
-    if (fmt.empty() || fmt == src) return;
-    QTextCursor c = ed->textCursor();
-    c.select(QTextCursor::Document);
-    c.insertText(QString::fromStdString(fmt)); // undoable, marks dirty via textChanged
-    ed->setTextCursor(c);
+    const std::string bc = alx::script::engine::prtbc(alx::bytes_view(b));
+    if (bc.rfind("Error:", 0) == 0) {
+        m_terminal->append(QString::fromStdString(bc));
+        ui->dockOutput->setVisible(true);
+        return;
+    }
+    ed->showBc(QString::fromStdString(bc));
+}
+
+void QScriptMain::formatCurrent() {
+    if (ScriptEditor* ed = m_editorArea->currentEditor()) ed->formatSource();
+}
+
+void QScriptMain::gotoLineDialog() {
+    ScriptEditor* ed = m_editorArea->currentEditor();
+    if (!ed || ed->isAstMode()) return;
+    const int total = qMax(1, ed->blockCount());
+    const int cur = ed->textCursor().blockNumber() + 1;
+
+    if (!m_gotoPanel) {
+        m_gotoPanel = new EmbedWidget(this);
+        m_gotoPanel->setFixedWidth(260);
+        auto* lay = new QVBoxLayout(m_gotoPanel);
+        lay->setContentsMargins(10, 8, 10, 10);
+        lay->setSpacing(8);
+        auto closePanel = [this] {
+            m_gotoPanel->hide();
+            if (ScriptEditor* curEd = m_editorArea->currentEditor()) curEd->setFocus();
+        };
+        lay->addLayout(gui::titleRow(QStringLiteral("跳转到行"), m_gotoPanel, closePanel));
+
+        m_gotoHint = new QLabel(m_gotoPanel);
+        m_gotoSpin = new QSpinBox(m_gotoPanel);
+        m_gotoSpin->setFixedHeight(26);
+        m_gotoSpin->installEventFilter(this);
+        lay->addWidget(m_gotoHint);
+        lay->addWidget(m_gotoSpin);
+
+        auto* btnRow = new QHBoxLayout;
+        btnRow->setSpacing(6);
+        btnRow->addStretch();
+        auto* cancelBtn = new QPushButton(QStringLiteral("取消"), m_gotoPanel);
+        auto* okBtn = new QPushButton(QStringLiteral("跳转"), m_gotoPanel);
+        okBtn->setProperty("primary", true);
+        connect(cancelBtn, &QPushButton::clicked, this, closePanel);
+        connect(okBtn, &QPushButton::clicked, this, [this] {
+            const int row = m_gotoSpin->value();
+            m_gotoPanel->hide();
+            if (ScriptEditor* curEd = m_editorArea->currentEditor()) {
+                curEd->gotoLine(row);
+                curEd->setFocus();
+            }
+        });
+        btnRow->addWidget(cancelBtn);
+        btnRow->addWidget(okBtn);
+        lay->addLayout(btnRow);
+    }
+
+    m_gotoHint->setText(QStringLiteral("行号 (1 - %1):").arg(total));
+    m_gotoSpin->setRange(1, total);
+    m_gotoSpin->setValue(cur);
+    m_gotoPanel->adjustSize();
+    m_gotoPanel->move_center();
+    m_gotoPanel->show();
+    m_gotoPanel->raise();
+    m_gotoSpin->setFocus();
+    m_gotoSpin->selectAll();
+}
+
+void QScriptMain::openSearchInFiles() {
+    if (!m_searchPanel) return;
+    ui->dockOutput->setVisible(true);
+    ui->dockOutput->raise();
+    ui->outputTabs->setCurrentWidget(m_searchPanel);
+    QString seed;
+    if (ScriptEditor* ed = m_editorArea->currentEditor()) {
+        const QTextCursor tc = ed->textCursor();
+        if (tc.hasSelection()) {
+            const QString sel = tc.selectedText();
+            if (!sel.contains(QChar(0x2029)) && !sel.contains('\n')) seed = sel;
+        }
+    }
+    m_searchPanel->focusSearch(seed);
+}
+
+void QScriptMain::refreshBreakpointList() {
+    if (!m_bpTree) return;
+    m_bpRefreshing = true;
+    m_bpTree->clear();
+    for (const auto& e : BreakpointStore::instance().all()) {
+        auto* item = new QTreeWidgetItem(m_bpTree);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(0, e.enabled ? Qt::Checked : Qt::Unchecked);
+        item->setText(0, QStringLiteral("%1:%2").arg(QFileInfo(e.path).fileName()).arg(e.line));
+        item->setToolTip(0, e.path);
+        QString detail;
+        if (!e.log.isEmpty()) detail = QStringLiteral("[log] ") + e.log;
+        else if (!e.condition.isEmpty()) detail = QStringLiteral("[if] ") + e.condition;
+        item->setText(1, detail);
+        item->setToolTip(1, detail);
+        item->setData(0, Qt::UserRole, e.path);
+        item->setData(0, Qt::UserRole + 1, e.line);
+    }
+    m_bpRefreshing = false;
 }
 
 // runAx — .ax config-driven run: parse errors → status bar; engine runs on
@@ -1610,7 +2010,7 @@ void QScriptMain::runAx(const QString& _axPath, bool _debug) {
     ui->dockOutput->setVisible(true);
     ui->dockDebug->setVisible(true);
     showDebugBar();
-    m_statusLabel->setText("运行中… " + QFileInfo(_axPath).fileName());
+    setStatus("运行中… " + QFileInfo(_axPath).fileName(), "running");
     m_runAction->setEnabled(false);
     m_stopBtn->setEnabled(true);
     m_pauseBtn->setEnabled(true);
@@ -1644,7 +2044,7 @@ void QScriptMain::runCurrent(bool _debug) {
     showDebugBar();
     m_runningAxp = QFileInfo(path).suffix() == "axp" ? path : QString(); // .axp breakpoint binding
     ed->clearExecutionLine();
-    m_statusLabel->setText("运行中…");
+    setStatus(QStringLiteral("运行中…"), "running");
     m_runAction->setEnabled(false);
     m_stopBtn->setEnabled(true);
     m_pauseBtn->setEnabled(true);
@@ -1700,7 +2100,7 @@ void QScriptMain::runFile(const QString& _path, bool _debug) {
     ui->dockDebug->setVisible(true);
     showDebugBar();
     m_runningAxp = isAxp ? QFileInfo(_path).absoluteFilePath() : QString();
-    m_statusLabel->setText("运行中…");
+    setStatus(QStringLiteral("运行中…"), "running");
     m_runAction->setEnabled(false);
     m_stopBtn->setEnabled(true);
     m_pauseBtn->setEnabled(true);
@@ -1723,7 +2123,7 @@ void QScriptMain::leavePauseUi() {
     m_editorArea->clearExecutionLines();
     setStepActionsEnabled(false);
     m_runToCursorAction->setEnabled(false);
-    m_statusLabel->setText("运行中…");
+    setStatus(QStringLiteral("运行中…"), "running");
 }
 
 // step — leave the pause UI and ask the session for one step
@@ -1746,7 +2146,7 @@ void QScriptMain::runToCursor() {
     }
     const int row = ed->textCursor().blockNumber() + 1;
     leavePauseUi();
-    m_statusLabel->setText(QString("运行到第 %1 行…").arg(row));
+    setStatus(QStringLiteral("运行到第 %1 行…").arg(row), "running");
     m_worker->runToCursor(path, row);
 }
 
@@ -1755,7 +2155,7 @@ void QScriptMain::interruptSession() {
     m_worker->interruptRun();
     m_paused = false;
     m_interruptAction->setEnabled(false);
-    m_statusLabel->setText("中断中…");
+    setStatus(QStringLiteral("中断中…"), "paused");
 }
 
 // fillModuleList — root modules from the paused run's module snapshot

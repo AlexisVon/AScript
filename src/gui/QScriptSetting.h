@@ -54,6 +54,7 @@ private:
     QComboBox* m_fontBox = nullptr;
     QSpinBox* m_fontSize = nullptr;
     QComboBox* m_uiScale = nullptr; // whole-UI scale; restart to apply
+    QCheckBox* m_formatOnSave = nullptr;
     // output page
     QSpinBox* m_outputSize = nullptr;
     // shortcut page

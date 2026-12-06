@@ -18,12 +18,25 @@ class NameFilterProxy : public QSortFilterProxyModel {
 public:
     using QSortFilterProxyModel::QSortFilterProxyModel;
 
-    void refilter() { invalidateFilter(); }
+    void refilter() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+        endFilterChange();
+#else
+        invalidateFilter();
+#endif
+    }
 
     void setNeedle(const QString& _needle) {
         if (m_needle == _needle) return;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+        m_needle = _needle;
+        endFilterChange();
+#else
         m_needle = _needle;
         invalidateFilter();
+#endif
     }
 
     // icons + per-type text colors live in the model: QStyledItemDelegate

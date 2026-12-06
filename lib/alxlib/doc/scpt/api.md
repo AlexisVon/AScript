@@ -44,6 +44,8 @@ cfg.vtype       = 0;           // extension counter stamped into every product, 
 cfg.max_stack   = 1024;        // live frames allowed, 0 = unlimited
 cfg.max_vecfill = 0;           // elements one vec/lst fill may produce, 0 = unlimited
 cfg.parse_depth = 1024;        // syntax nesting depth of one parse, 0 = unlimited
+cfg.debug_enable   = false;    // statement-by-statement position markers and debug events
+cfg.opt_enable     = true;     // bytecode optimisation passes after emit
 cfg.overflow_check = false;    // integer overflow check
 cfg.yield_limit   = 256;         // deliveries the yield queue may hold, 0 = unlimited
 cfg.yield_nest    = 64;          // yield() nesting levels allowed, outermost counted as one; 0 = unlimited
@@ -54,6 +56,7 @@ eng->config();                 // read the configuration back
 
 // runtime adjustment (affects later compiles and execs only — set_yield_limit is the exception:
 // deliveries admitted from then on see the new capacity immediately)
+eng->set_debug_enable(...);  eng->set_opt_enable(...);
 eng->set_max_stack(...);  eng->set_parse_depth(...);  eng->set_max_vecfill(...);
 eng->set_yield_limit(...);  eng->set_yield_nest(...);  eng->set_yield_rsvprio(...);
 eng->set_overflow_check(...);
@@ -61,7 +64,7 @@ eng->set_search_paths({"mods", "lib"});
 eng->reset();                  // drop the intermediate state of a run: the root store is rebuilt and loaded modules are released with it (an import re-reads its file on the next import; a link's image stays mapped until the process's last engine goes)
 ```
 
-`reset()` is also the only reaper: a run that fails during execution leaves root variables, defs and loaded modules standing — and with them the parsed ASTs behind the defs — so a long-lived engine holds that memory until an explicit `reset()`.
+`reset()` is also the only reaper: a run that fails during execution leaves root variables, defs and loaded modules standing — and with them the compiled bytecode modules (`bc_module`) behind the defs — so a long-lived engine holds that memory until an explicit `reset()`.
 
 `engine` is **single-threaded and not reentrant**: one instance runs on one thread at a time. Nothing may be entered from two threads at once unless it says so; the only methods meant to cross threads are `is_running()`, `set_interrupt()` and `clr_yield()` (§10) and `yield()` (§3.2b).
 
@@ -127,26 +130,48 @@ Queues a call to run at the script's next `yield()` (`lang.md` §9.4) — `call(
 ### 3.3 Compiling into a product
 
 ```cpp
+enum class compile_target : uint_8 {
+    bc = 0,    // default: bytecode only
+    ast = 1,   // AST only (skips emit; emitted on load)
+    both = 2,  // both bytecode and AST
+};
+
+struct compile_options {
+    bool compress = false;
+    bool embed = false;
+    compile_target target = compile_target::bc;
+    bytes hint;            // optional host payload (empty = omit)
+    bytes enc_key;         // secret/key for AES-256-GCM encryption of bc & ast (empty = unencrypted)
+    std::string enc_desc;  // encryption description / key id reported to hook_event::verify & prtinf
+};
+
 bytes compile(const bytes_view& _data, const std::string& _home_dir,
-              bool _cmps = false, bool _embed = false, const bytes_view& _hint = bytes_view()) const;
-bytes compile(const std::string& _path, bool _cmps = false, bool _embed = false,
-              const std::string& _hint = std::string()) const;
+              const compile_options& _opt = compile_options()) const;
+bytes compile(const std::string& _path,
+              const compile_options& _opt = compile_options()) const;
 ```
 
-- `_cmps`: compress the payload.
-- `_embed`: resolve and **inline** every `import` into one self-contained product; `link` and `env` are compile errors then, a relative import resolves against the importing module's own directory only, and an import that resolves to nothing is a compile error too. The key of an embedded module is `"@" + sha16(absolute path + content)`.
-- `_hint`: the host payload. The `compile(source, ...)` overload **stores it as given and never interprets it**; the `compile(path, ...)` overload reads it as a **file path** (`source/alxscpt/ascript.cpp:425`), so passing raw JSON yields an empty hint. An empty one leaves no `hint` key in the product (backward compatible).
+- `compress`: compress the payload with LZ4.
+- `embed`: resolve and **inline** every `import` into one self-contained product; `link` and `env` are compile errors then, a relative import resolves against the importing module's own directory only, and an import that resolves to nothing is a compile error too. The key of an embedded module is `"@" + sha16(absolute path + content)`. An encrypted imported `.axp` is validated on its cleartext header and embedded opaquely, deferring decryption to `hook_event::verify` on first runtime `import`.
+- `target`: `bc` (default, bytecode only), `ast` (AST only, skips emit and emits on load), or `both` (bytecode + AST); independent of `debug_enable`, which only controls line info and `hook_event::debug`.
+- `hint`: optional host payload stored as given (compressed when `compress` is set) and never interpreted by the engine. An empty one leaves no `hint` key in the product.
+- `enc_key` / `enc_desc`: when `enc_key` is non-empty, `bc` and/or `ast` are compressed-then-encrypted with AES-256-GCM using an internal random salt + HKDF-SHA256 key derivation and independent random 12-byte nonces per section, with outer header fields (`etype`, `vtype`, `enc_desc`, `salt`, `nonce`, section, `compressed`, `size`) bound as GCM AAD. `hint` and outer metadata stay cleartext.
 
 ### 3.4 Reading a product back
 
 ```cpp
-static bool unpack(const bytes_view& _axp, varmap& _out);   // key → dump
-static std::string prtast(const bytes_view& _data);         // AST text
-static bytes prtfmt(const bytes_view& _data);               // lexical-level reformat
-static std::string prtinf(const bytes_view& _data);         // metadata (everything but the AST)
+static bool unpack(const bytes_view& _axp, varmap& _out,
+                   const bytes_view& _key = bytes_view());                // key → dump
+static std::string prtast(const bytes_view& _data,
+                          const bytes_view& _key = bytes_view());         // AST text (source or .axp with AST)
+static std::string prtbc(const bytes_view& _data, bool _opt = true,
+                         const bytes_view& _key = bytes_view());          // bytecode disassembly
+static bytes prtfmt(const bytes_view& _data);                             // lexical-level reformat
+static std::string prtinf(const bytes_view& _data);                       // metadata (includes encrypted / enc_desc)
 ```
 
-The keys `unpack` puts into `_out`: `"ast"` (AST dump), `"modules"` (module key → dump), `"info"` (a subset of the metadata), `"hint"` (the host payload in clear).
+The keys `unpack` puts into `_out`: `"bc"` (bytecode disassembly, when present), `"ast"` (AST dump, when present), `"modules"` (module key → disassembly or AST dump), `"info"` (a subset of the metadata, including `"encrypted"` and `"enc_desc"`), `"hint"` (the host payload in clear).
+`prtast` refuses a bytecode-only `.axp` (returns `"Error: ..."`). `prtbc` disassembles `"bc"` from a product directly (ignoring `_opt`), or compiles source / AST-only `.axp` with `_opt` and disassembles the result. For an encrypted `.axp`, `prtinf` works without a key and reports `encrypted` and `enc_desc`; `unpack` / `prtast` / `prtbc` require `_key` and otherwise fail loudly.
 
 ### 3.5 Diagnostic signals
 
@@ -221,7 +246,7 @@ eng->set_extend("print", [](alx::script::fwrap& _fw) {
 });
 ```
 
-- Name conflict: when the name is a script keyword or reserved word, `set_extend` returns `false` (the registration is refused).
+- Name conflict: when the name is not an identifier (`[A-Za-z_][A-Za-z0-9_]*`), is a script keyword or reserved word, or a static definition already holds it, `set_extend` returns `false` (the registration is refused). The source `$name` syntax and `@("$name")` reflection both require an identifier, so any other name could never be reached.
 - The `$` prefix is **lexical-level hard isolation** — a script author cannot define `$xxx` (an identifier carries no `$`), so no name the host registers can collide with a script user function.
 - **Argument passing**: only a bare variable name travels by reference (it points at the variable's slot); an index, a member, a literal or an expression is evaluated into a copy first. A native that modifies in place (`$vec_push` and its kind) therefore gets a copy when handed `m["a"]`, and the change never lands back in the container — to modify in place, use a path assignment: `m["a"][null] = 7`.
 - **Thread safety**: an extension function can be entered concurrently, so it has to be thread-safe by itself (no shared state, or the host's own lock).
@@ -253,7 +278,7 @@ alx::variant get_define(const std::string& _name) const;
 bool fid_define(const std::string& _name) const;
 ```
 
-A host constant read as `$name` (**no parentheses**). It shares the `$` namespace with the extension functions (the two are mutually exclusive by name; a conflicting registration returns `false`). The value is **folded into a literal while compiling**, which leaves the product self-contained with no run-time lookup; a misspelling is a compile error rather than a run-time empty read.
+A host constant read as `$name` (**no parentheses**). It shares the `$` namespace with the extension functions (the two are mutually exclusive by name; a conflicting registration returns `false`). The name must be identifier-shaped and must not be a reserved word — the same rule as `set_extend`. The value is **folded into a literal while compiling**, which leaves the product self-contained with no run-time lookup; a misspelling is a compile error rather than a run-time empty read.
 
 ---
 
@@ -286,8 +311,10 @@ void set_hook(hook_fn _fn, void* _ud, uint_64 _interval);
 | `link` | a dynamic library load about to happen | the resolved path | an **uncatchable interrupt** |
 | `trap` | a script called `trap(...)` | `{here: posmap, args?}` | an interrupt |
 | `debug` | once per statement (needs `set_debug_enable(true)`) | empty — the position goes through `wkdt_pos()` | an interrupt |
+| `verify` | a compiled `.axp` is about to be decoded (`exec` or first `import` load) | `{path, encrypted, desc}` (`hook_info::key` non-null when `encrypted`) | an **uncatchable interrupt** |
 
-- `_interval` is the checkpoint interval; `0` means **no `exec` events at all**. A callback may rewrite the interval that follows through `hook_info::freq`. `import`/`link`/`trap`/`debug` are **not limited by the interval**.
+- `_interval` is the checkpoint interval; `0` means **no `exec` events at all**. A callback may rewrite the interval that follows through `hook_info::freq`. `import`/`link`/`trap`/`debug`/`verify` are **not limited by the interval**.
+- On `verify`, the hook may reject plaintext `.axp` binaries (`encrypted == false`) by returning `false`; when `encrypted == true`, the hook writes the secret/key into `*hook_info::key` and returns `true` (internal HKDF-SHA256 + AES-256-GCM decrypts and authenticates the payload; missing/wrong key or tampered data fails with `ImportError`). Without a hook installed, plaintext `.axp` binaries are allowed and encrypted ones fail with `ImportError`. Imported `.axp` modules are cached in `res_mng`, so `verify` fires once on first load.
 - The `debug` event arrives once per statement: a host that does not care should filter on `info.type` and return on the callback's first line. A hook installed with `debug_enable` on means one callback per statement (negligible in volume, but worth knowing).
 - `hook_info::desc` is a writable string the engine owns; **write it only when refusing** (one exec keeps the last explanation written).
 - `hook_info::hkdt` is the host data passed to `set_hook`, handed back unchanged on every event.
@@ -335,7 +362,7 @@ The last three mirror `engine::type` / `desc` / `view` (§4.2), so a callback ne
 ### 8.2 Row-level position `set_debug_enable`
 
 ```cpp
-void set_debug_enable(bool _on);      // false by default; after set_interrupt in the vtable
+void set_debug_enable(bool _on);      // false by default
 ```
 
 - **One switch, two effects**: at parse time it decides whether position markers go in, at exec time whether positions are recorded and `debug` events fire. The semantics match `-g`: turning it off **suppresses**, it is not an error.

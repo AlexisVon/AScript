@@ -1,5 +1,6 @@
 #include "FileTreeDock.h"
 
+#include "EmbedWidget.h"
 #include "Icons.h"
 
 #include <QClipboard>
@@ -9,7 +10,6 @@
 #include <QFileSystemModel>
 #include <QGuiApplication>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -268,28 +268,27 @@ void FileTreeDock::fileTreeMenu(const QPoint& _pos) {
     const QString filePath = src.isValid() ? m_fsModel->filePath(src) : QString();
 
     if (picked == newAx) {
-        QInputDialog dlg(this);
-        dlg.setWindowTitle("新建 .ax 配置");
-        dlg.setLabelText("文件名:");
-        dlg.setTextValue("新工程.ax");
-        if (auto* le = dlg.findChild<QLineEdit*>()) le->setSelection(0, 3);
-        if (dlg.exec() != QDialog::Accepted) return;
-        const QString name = dlg.textValue().trimmed();
-        if (name.isEmpty()) return;
-        const QString full = name.endsWith(".ax") ? name : name + ".ax";
-        const QString path = QDir(baseDir).filePath(full);
-        if (QFileInfo::exists(path)) {
-            QMessageBox::warning(this, "新建 .ax 配置", "已存在: " + full);
-            return;
-        }
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly))
-            QMessageBox::warning(this, "新建 .ax 配置", "无法创建 " + full);
-        else {
-            emit logMessage("新建 .ax 配置: " + path);
-            m_fsModel->fetchMore(m_fsModel->index(baseDir));
-            emit axConfigRequested(path); // open the form for the empty file
-        }
+        gui::promptText(
+            this, QStringLiteral("新建 .ax 配置"), QStringLiteral("文件名:"), QStringLiteral("新工程.ax"),
+            [this, baseDir](const QString& _raw) {
+                const QString name = _raw.trimmed();
+                if (name.isEmpty()) return;
+                const QString full = name.endsWith(".ax") ? name : name + ".ax";
+                const QString path = QDir(baseDir).filePath(full);
+                if (QFileInfo::exists(path)) {
+                    QMessageBox::warning(this, "新建 .ax 配置", "已存在: " + full);
+                    return;
+                }
+                QFile f(path);
+                if (!f.open(QIODevice::WriteOnly))
+                    QMessageBox::warning(this, "新建 .ax 配置", "无法创建 " + full);
+                else {
+                    emit logMessage("新建 .ax 配置: " + path);
+                    m_fsModel->fetchMore(m_fsModel->index(baseDir));
+                    emit axConfigRequested(path); // open the form for the empty file
+                }
+            },
+            3);
     } else if (picked == axSet) {
         emit axSelected(filePath);
     } else if (picked == axRun) {
@@ -307,35 +306,39 @@ void FileTreeDock::fileTreeMenu(const QPoint& _pos) {
     } else if (picked == copyPath) {
         QGuiApplication::clipboard()->setText(filePath);
     } else if (picked == newFile) {
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, "新建文件", "文件名:", QLineEdit::Normal, QString(), &ok);
-        if (!ok || name.isEmpty()) return;
-        const QString path = dir.filePath(name);
-        if (QFileInfo::exists(path)) {
-            QMessageBox::warning(this, "新建文件", "已存在: " + name);
-            return;
-        }
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly))
-            QMessageBox::warning(this, "新建文件", "无法创建 " + name);
-        else {
-            emit logMessage("新建文件: " + path);
-            m_fsModel->fetchMore(m_fsModel->index(dir.path()));
-        }
+        gui::promptText(this, QStringLiteral("新建文件"), QStringLiteral("文件名:"), QString(),
+                        [this, dir](const QString& _raw) {
+                            const QString name = _raw.trimmed();
+                            if (name.isEmpty()) return;
+                            const QString path = dir.filePath(name);
+                            if (QFileInfo::exists(path)) {
+                                QMessageBox::warning(this, "新建文件", "已存在: " + name);
+                                return;
+                            }
+                            QFile f(path);
+                            if (!f.open(QIODevice::WriteOnly))
+                                QMessageBox::warning(this, "新建文件", "无法创建 " + name);
+                            else {
+                                emit logMessage("新建文件: " + path);
+                                m_fsModel->fetchMore(m_fsModel->index(dir.path()));
+                            }
+                        });
     } else if (picked == newDir) {
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, "新建文件夹", "文件夹名:", QLineEdit::Normal, QString(), &ok);
-        if (!ok || name.isEmpty()) return;
-        if (QFileInfo::exists(dir.filePath(name))) {
-            QMessageBox::warning(this, "新建文件夹", "已存在: " + name);
-            return;
-        }
-        if (!dir.mkdir(name))
-            QMessageBox::warning(this, "新建文件夹", "无法创建 " + name);
-        else {
-            emit logMessage("新建文件夹: " + dir.filePath(name));
-            m_fsModel->fetchMore(m_fsModel->index(dir.path()));
-        }
+        gui::promptText(this, QStringLiteral("新建文件夹"), QStringLiteral("文件夹名:"), QString(),
+                        [this, dir](const QString& _raw) {
+                            const QString name = _raw.trimmed();
+                            if (name.isEmpty()) return;
+                            if (QFileInfo::exists(dir.filePath(name))) {
+                                QMessageBox::warning(this, "新建文件夹", "已存在: " + name);
+                                return;
+                            }
+                            if (!dir.mkdir(name))
+                                QMessageBox::warning(this, "新建文件夹", "无法创建 " + name);
+                            else {
+                                emit logMessage("新建文件夹: " + dir.filePath(name));
+                                m_fsModel->fetchMore(m_fsModel->index(dir.path()));
+                            }
+                        });
     } else if (picked == rename) {
         m_tree->edit(m_proxy->mapFromSource(src));
     } else if (picked == del) {

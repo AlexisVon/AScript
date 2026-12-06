@@ -26,6 +26,13 @@ public:
         Kind kind;
     };
 
+    // local def/var/param symbol scanned from the current editor buffer
+    struct LocalSymbol {
+        CompletionItemData item;
+        int line = 0; // 1-based definition line
+        int col = 0; // 0-based column of the symbol name
+    };
+
     void setProject(const QString& _projectDir, const QStringList& _path, const QStringList& _docpath,
                     const QStringList& _userDirs = {});
     void setLimit(int _entries); // global cap across all pools, 0 = unlimited
@@ -40,6 +47,7 @@ public:
     // library docs page: roots shared with the hint pools; files are listed lazily
     QList<LibraryFile> libraryFiles() const;
     QString documentHtml(Kind _kind, const QString& _absolutePath);
+    static QList<LocalSymbol> scanLocalSymbols(const QString& _text);
 
 private:
     enum class Source { Absolute,

@@ -26,6 +26,7 @@ namespace cli {
         run, // execute (source or .axp, engine auto-detects)
         compile, // compile to .axp (-c)
         ast, // print AST dump (-j)
+        bc, // print bytecode disassembly (-b)
         fmt, // pretty print to stdout (-f)
     };
 
@@ -38,8 +39,8 @@ namespace cli {
     static int usage_error(const std::string& _msg) {
         std::cerr << "AScript: " << _msg << "\n"
                   << "usage: AScript [options] <file.axc>\n"
-                  << "  --overflow-check  --max-stack N  --max-vecfill N  --debug  --no-debug\n"
-                  << "  -c  -o <out>  -x  -j  -f  --embed  -e <code>  -i  -p <dir>  --hook  --no-hook\n";
+                  << "  --overflow-check  --max-stack N  --max-vecfill N  --debug  --no-debug  --no-opt\n"
+                  << "  -c  -o <out>  -z  --target bc|ast|both  -x  -j  -b  -f  --embed  -e <code>  -i  -p <dir>  --hook  --no-hook\n";
         return 2;
     }
 
@@ -187,8 +188,10 @@ namespace cli {
     int impl(int _argc, char** _argv) {
         std::string file, out, inline_code;
         std::vector<std::string> paths;
-        bool overflow = false, hook = true, embed = false, interactive = false, ret = false;
+        bool overflow = false, hook = true, embed = false, compress = false, interactive = false, ret = false;
         int debug = -1; // -1 unset (.ax value kept), 0 off, 1 on
+        int opt = -1; // -1 unset (default on / .ax value kept), 0 off, 1 on
+        int target_opt = -1; // -1 unset (bc / .ax value kept), 0 bc, 1 ast, 2 both
         size_t max_stack = 0, max_vecfill = 0;
         mode m = mode::run;
 
@@ -201,7 +204,7 @@ namespace cli {
             };
             // pick — select mode, reject conflicts
             auto pick = [&](mode _m) {
-                if (m != mode::run && m != _m) return usage_error("conflicting modes (-c/-x/-j/-f)");
+                if (m != mode::run && m != _m) return usage_error("conflicting modes (-c/-x/-j/-b/-f)");
                 m = _m;
                 return 0;
             };
@@ -213,6 +216,10 @@ namespace cli {
                 debug = 1;
             } else if (std::strcmp(a, "--no-debug") == 0) {
                 debug = 0;
+            } else if (std::strcmp(a, "--opt") == 0) {
+                opt = 1;
+            } else if (std::strcmp(a, "--no-opt") == 0) {
+                opt = 0;
             } else if (std::strcmp(a, "--hook") == 0) {
                 hook = true;
             } else if (std::strcmp(a, "--no-hook") == 0) {
@@ -229,12 +236,23 @@ namespace cli {
                 if (int r = pick(mode::run)) return r;
             } else if (std::strcmp(a, "-j") == 0) {
                 if (int r = pick(mode::ast)) return r;
+            } else if (std::strcmp(a, "-b") == 0 || std::strcmp(a, "--bc") == 0) {
+                if (int r = pick(mode::bc)) return r;
             } else if (std::strcmp(a, "-f") == 0 || std::strcmp(a, "--fmt") == 0) {
                 if (int r = pick(mode::fmt)) return r;
             } else if (std::strcmp(a, "-o") == 0) {
                 const char* v = next();
                 if (!v) return usage_error("-o needs a file path");
                 out = v;
+            } else if (std::strcmp(a, "-z") == 0 || std::strcmp(a, "--compress") == 0) {
+                compress = true;
+            } else if (std::strcmp(a, "--target") == 0) {
+                const char* v = next();
+                if (!v) return usage_error("--target needs bc, ast, or both");
+                if (std::strcmp(v, "bc") == 0) target_opt = int(alx::script::compile_target::bc);
+                else if (std::strcmp(v, "ast") == 0) target_opt = int(alx::script::compile_target::ast);
+                else if (std::strcmp(v, "both") == 0) target_opt = int(alx::script::compile_target::both);
+                else return usage_error(std::string("invalid --target: ") + v);
             } else if (std::strcmp(a, "--embed") == 0) {
                 embed = true;
             } else if (std::strcmp(a, "-e") == 0) {
@@ -262,18 +280,21 @@ namespace cli {
         if (m != mode::compile) {
             if (!out.empty()) return usage_error("-o only with -c");
             if (embed) return usage_error("--embed only with -c");
+            if (compress) return usage_error("-z/--compress only with -c");
+            if (target_opt >= 0) return usage_error("--target only with -c");
         }
 
         alx::varmap cfg;
         if (overflow) cfg["overflow_check"] = alx::variant(true);
         if (debug >= 0) cfg["debug_enable"] = alx::variant(debug == 1);
+        if (opt >= 0) cfg["opt_enable"] = alx::variant(opt == 1);
         if (max_stack) cfg["max_stack"] = alx::variant(alx::uint_64(max_stack));
         if (max_vecfill) cfg["max_vecfill"] = alx::variant(alx::uint_64(max_vecfill));
 
-        // .ax project entry: run / compile only; -j/-f reject
+        // .ax project entry: run / compile only; -j/-b/-f reject
         const bool is_ax = file.size() > 3 && file.compare(file.size() - 3, 3, ".ax") == 0;
         if (is_ax) {
-            if (m == mode::ast || m == mode::fmt)
+            if (m == mode::ast || m == mode::bc || m == mode::fmt)
                 return usage_error(".ax project files support run and -c only");
             core::project::ax_config ax;
             std::string err;
@@ -284,12 +305,13 @@ namespace cli {
             // CLI flags override .ax engine keys; -p appends path
             if (overflow) ax.engine["overflow_check"] = alx::variant(true);
             if (debug >= 0) ax.engine["debug_enable"] = alx::variant(debug == 1);
+            if (opt >= 0) ax.engine["opt_enable"] = alx::variant(opt == 1);
             if (max_stack) ax.engine["max_stack"] = alx::variant(alx::uint_64(max_stack));
             if (max_vecfill) ax.engine["max_vecfill"] = alx::variant(alx::uint_64(max_vecfill));
             for (const std::string& p : paths) ax.path.push_back(p);
             if (m == mode::compile) {
                 std::string cerr;
-                if (!core::project::compile(ax, embed, out, cerr)) {
+                if (!core::project::compile(ax, embed, out, cerr, true, debug, {}, target_opt)) {
                     std::cerr << "AScript: " << cerr << "\n";
                     return 16;
                 }
@@ -306,6 +328,17 @@ namespace cli {
             }
             alx::bytes b(src);
             std::cout << alx::script::engine::prtast(alx::bytes_view(b)) << "\n";
+            return 0;
+        }
+
+        if (m == mode::bc) {
+            std::string src = inline_code.empty() ? read_file(file) : inline_code;
+            if (src.empty()) {
+                std::cerr << "AScript: cannot read " << file << "\n";
+                return 2;
+            }
+            alx::bytes b(src);
+            std::cout << alx::script::engine::prtbc(alx::bytes_view(b), opt != 0) << "\n";
             return 0;
         }
 
@@ -337,9 +370,13 @@ namespace cli {
         auto* eng = make_engine(cfg, hook && m != mode::compile, paths);
 
         if (m == mode::compile) {
+            alx::script::compile_options copt;
+            copt.compress = compress;
+            copt.embed = embed;
+            if (target_opt >= 0) copt.target = static_cast<alx::script::compile_target>(target_opt);
             alx::bytes bin = inline_code.empty()
-                                 ? eng->compile(file, false, embed)
-                                 : eng->compile(alx::bytes_view(alx::bytes(inline_code)), "", false, embed);
+                                 ? eng->compile(file, copt)
+                                 : eng->compile(alx::bytes_view(alx::bytes(inline_code)), "", copt);
             if (bin.empty()) {
                 std::cerr << "AScript: compile failed\n";
                 return 16;
@@ -389,10 +426,13 @@ namespace cli {
                   << "  --lang [regex]        print the language reference (regex filters chapters)\n"
                   << "  -c                    compile to .axp (default: <file>.axp or the .ax out dir)\n"
                   << "  -o <out>              compile output path (with -c)\n"
+                  << "  -z, --compress        LZ4-compress compiled payload (with -c)\n"
+                  << "  --target bc|ast|both  compiled payload format (with -c; default: bc)\n"
                   << "  -x                    execute (source or .axp; default mode)\n"
                   << "  -j                    print AST dump\n"
+                  << "  -b, --bc              print bytecode disassembly\n"
                   << "  --embed               self-contained compile (with -c)\n"
-                  << "  -e <code>             execute inline code (with -c/-j too)\n"
+                  << "  -e <code>             execute inline code (with -c/-j/-b too)\n"
                   << "  -i                    interactive REPL\n"
                   << "  --overflow-check      enable arithmetic overflow check\n"
                   << "  --max-stack N         max stack depth (0 = unlimited)\n"
@@ -400,6 +440,7 @@ namespace cli {
                   << "  -p <dir>              add import search path (repeatable)\n"
                   << "  --debug               record statement positions (line numbers in traces)\n"
                   << "  --no-debug            disable statement position recording (default)\n"
+                  << "  --opt / --no-opt      enable/disable bytecode optimisation passes (default: on)\n"
                   << "  --ret                 print the script's return value\n"
                   << "  --hook                enable trap breakpoint printing (default)\n"
                   << "  --no-hook             disable trap breakpoint printing\n";

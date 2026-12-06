@@ -6,10 +6,14 @@
 #include <QColor>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QResizeEvent>
 #include <QToolButton>
+#include <QVBoxLayout>
 
 QHBoxLayout* gui::titleRow(const QString& _title, QWidget* _parent,
                            const std::function<void()>& _onClose) {
@@ -29,6 +33,71 @@ QHBoxLayout* gui::titleRow(const QString& _title, QWidget* _parent,
     row->addStretch();
     row->addWidget(closeBtn);
     return row;
+}
+
+void gui::promptText(QWidget* _host, const QString& _title, const QString& _hint,
+                     const QString& _initial, const std::function<void(const QString&)>& _onAccept,
+                     int _selectLen) {
+    QWidget* parent = _host ? _host->window() : nullptr;
+    auto* panel = new EmbedWidget(parent);
+    panel->setAttribute(Qt::WA_DeleteOnClose, true);
+    panel->setFixedWidth(360);
+
+    auto* lay = new QVBoxLayout(panel);
+    lay->setContentsMargins(12, 8, 12, 12);
+    lay->setSpacing(8);
+    auto closePanel = [panel] { panel->close(); };
+    lay->addLayout(gui::titleRow(_title, panel, closePanel));
+
+    auto* hintLbl = new QLabel(_hint, panel);
+    hintLbl->setWordWrap(true);
+    auto* edit = new QLineEdit(_initial, panel);
+    edit->setFixedHeight(26);
+    lay->addWidget(hintLbl);
+    lay->addWidget(edit);
+
+    auto accept = [panel, edit, _onAccept] {
+        const QString val = edit->text();
+        panel->close();
+        if (_onAccept) _onAccept(val);
+    };
+
+    struct KeyHandler : QObject {
+        std::function<void()> onEsc;
+        bool eventFilter(QObject*, QEvent* _ev) override {
+            if (_ev->type() == QEvent::KeyPress &&
+                static_cast<QKeyEvent*>(_ev)->key() == Qt::Key_Escape) {
+                onEsc();
+                return true;
+            }
+            return false;
+        }
+    };
+    auto* kh = new KeyHandler;
+    kh->setParent(panel);
+    kh->onEsc = closePanel;
+    edit->installEventFilter(kh);
+    QObject::connect(edit, &QLineEdit::returnPressed, panel, accept);
+
+    auto* btnRow = new QHBoxLayout;
+    btnRow->setSpacing(6);
+    btnRow->addStretch();
+    auto* cancelBtn = new QPushButton(QObject::tr("取消"), panel);
+    auto* okBtn = new QPushButton(QObject::tr("确定"), panel);
+    okBtn->setProperty("primary", true);
+    QObject::connect(cancelBtn, &QPushButton::clicked, panel, closePanel);
+    QObject::connect(okBtn, &QPushButton::clicked, panel, accept);
+    btnRow->addWidget(cancelBtn);
+    btnRow->addWidget(okBtn);
+    lay->addLayout(btnRow);
+
+    panel->adjustSize();
+    panel->move_center();
+    panel->show();
+    panel->raise();
+    edit->setFocus();
+    if (_selectLen >= 0) edit->setSelection(0, _selectLen);
+    else edit->selectAll();
 }
 
 EmbedWidget::EmbedWidget(QWidget* _parent)

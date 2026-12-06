@@ -18,6 +18,7 @@ signals:
     void newRequested();
     void openFileRequested();
     void openDirRequested();
+    void openProjectRequested();
     void recentRequested(const QString& _path);
 
 protected:

@@ -175,15 +175,15 @@
         "sig": "default:"
       }
     ],
-    "delete": [
+    "remove": [
       {
-        "sig": "delete name;"
+        "sig": "remove container[key];"
       },
       {
-        "sig": "delete var[key];"
+        "sig": "remove map.key;"
       },
       {
-        "sig": "delete alias;"
+        "sig": "remove link_alias.inst;"
       }
     ]
   },

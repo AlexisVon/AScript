@@ -28,7 +28,7 @@ AsHighlighter::AsHighlighter(QTextDocument* _parent)
     // lang.md §2.1: 19 keywords
     m_rules.append({QRegularExpression(
                         "\\b(var|def|if|else|while|for|break|continue|return|"
-                        "import|link|as|try|catch|throw|switch|case|default|delete)\\b"),
+                        "import|link|as|try|catch|throw|switch|case|default|remove)\\b"),
                     make_format(red, true)});
     // 5 literals
     m_rules.append({QRegularExpression("\\b(true|false|null|nan|inf)\\b"), make_format(orange)});
@@ -111,6 +111,34 @@ void AsAstHighlighter::highlightBlock(const QString& _text) {
         while (it.hasNext()) {
             const auto m = it.next();
             setFormat(m.capturedStart(), m.capturedLength(), r.format);
+        }
+    }
+}
+
+// ── AsBcHighlighter — prtbc disassembly: proto headers, PCs, opcodes, operands, line tags ──
+AsBcHighlighter::AsBcHighlighter(QTextDocument* _doc)
+    : QSyntaxHighlighter(_doc) {
+    const QColor aqua(0x8e, 0xc0, 0x7c); // opcodes
+    const QColor purple(0xd3, 0x86, 0x9b); // operand keys (A=, B=, Bx=, sBx=, F=)
+    const QColor orange(0xfe, 0x80, 0x19); // numbers
+    const QColor yellow(0xfa, 0xbd, 0x2f); // proto header
+    const QColor green(0xb8, 0xbb, 0x26); // inline constant annotations (; "...")
+    const QColor gray(0x92, 0x83, 0x74); // PC offset, [Lrow:col], [clean]
+    m_rules.append({QRegularExpression(R"(^\s*\d{4}\b)"), make_format(gray)});
+    m_rules.append({QRegularExpression(R"(^\s*\d{4}\s+([A-Z][A-Z0-9_]*))"), make_format(aqua, true), 1});
+    m_rules.append({QRegularExpression(R"(\b(?:A|B|C|Bx|sBx|F)(?==))"), make_format(purple)});
+    m_rules.append({QRegularExpression(R"((?<==)-?\d+\b)"), make_format(orange)});
+    m_rules.append({QRegularExpression(R"(;[^\n]*)"), make_format(green, false, true)});
+    m_rules.append({QRegularExpression(R"(^;\s*proto\b[^\n]*)"), make_format(yellow, true)});
+    m_rules.append({QRegularExpression(R"(\[(?:L\d+:\d+|clean)\])"), make_format(gray)});
+}
+
+void AsBcHighlighter::highlightBlock(const QString& _text) {
+    for (const auto& r : m_rules) {
+        auto it = r.pattern.globalMatch(_text);
+        while (it.hasNext()) {
+            const auto m = it.next();
+            setFormat(m.capturedStart(r.group), m.capturedLength(r.group), r.format);
         }
     }
 }

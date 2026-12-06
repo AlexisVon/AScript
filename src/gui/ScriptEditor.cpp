@@ -2,32 +2,40 @@
 
 #include "AsHighlighter.h"
 #include "HintProvider.h"
+#include "Icons.h"
 #include "QtCompat.h"
 #include "Settings.h"
 #include "core/core.h"
+
+#include <ascript.h>
 
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
 #include <QContextMenuEvent>
 #include <QFont>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
-#include <QToolButton>
-#include <QToolTip>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
+#include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextEdit>
 #include <QTextFormat>
+#include <QToolButton>
+#include <QToolTip>
+#include <QVBoxLayout>
 
 #include <algorithm>
 
@@ -68,8 +76,9 @@ ScriptEditor::ScriptEditor(QWidget* parent)
     pal.setColor(QPalette::HighlightedText, QColor(0xfb, 0xf1, 0xc7)); // fg0
     setPalette(pal);
 
-    // selections rebuilt on every cursor move: current line + breakpoint hit (if any)
+    // selections rebuilt on cursor/scroll: current line, same-word, brackets, find, exec line
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] { rebuildSelections(); });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { rebuildSelections(); });
 
     connect(this, &QPlainTextEdit::blockCountChanged, this, [this](int) {
         // digit count changed: margins AND gutter width must follow, else the
@@ -90,8 +99,8 @@ ScriptEditor::ScriptEditor(QWidget* parent)
     m_astView = new QPlainTextEdit(this);
     m_astView->setReadOnly(true);
     m_astView->setPalette(pal);
-    new AsAstHighlighter(m_astView->document()); // colored prtast dump
-    // same context menu as the editor; in AST mode the edit entries are disabled
+    m_astHl = new AsAstHighlighter(m_astView->document());
+    // same context menu as the editor; in AST/BC mode the edit entries are disabled
     m_astView->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_astView, &QPlainTextEdit::customContextMenuRequested, this,
             [this](const QPoint& _pos) {
@@ -99,22 +108,22 @@ ScriptEditor::ScriptEditor(QWidget* parent)
             });
     m_astView->hide();
 
-    // AST banner: a visible way back (Alt+A and the context menu still work)
+    // AST/BC banner: a visible way back (shortcut and context menu still work)
     m_astBar = new QWidget(this);
     m_astBar->setObjectName(QStringLiteral("astBar"));
     auto* astLay = new QHBoxLayout(m_astBar);
     astLay->setContentsMargins(8, 0, 4, 0);
     astLay->setSpacing(6);
-    auto* astLabel = new QLabel(tr("AST 视图"), m_astBar);
-    astLabel->setObjectName(QStringLiteral("astBarLabel"));
+    m_astLabel = new QLabel(tr("AST 视图"), m_astBar);
+    m_astLabel->setObjectName(QStringLiteral("astBarLabel"));
     auto* astBack = new QToolButton(m_astBar);
     astBack->setObjectName(QStringLiteral("astBack"));
     astBack->setText(tr("返回原文"));
     astBack->setAutoRaise(true);
-    astLay->addWidget(astLabel);
+    astLay->addWidget(m_astLabel);
     astLay->addStretch();
     astLay->addWidget(astBack);
-    connect(astBack, &QToolButton::clicked, this, &ScriptEditor::astRequested);
+    connect(astBack, &QToolButton::clicked, this, &ScriptEditor::restoreSource);
     m_astBar->hide();
 
     // completion — auto popup 300ms after typing pauses; IME pre-edit excluded
@@ -125,6 +134,7 @@ ScriptEditor::ScriptEditor(QWidget* parent)
     m_completeTimer.setInterval(Settings::completionDelay());
     connect(&m_completeTimer, &QTimer::timeout, this, &ScriptEditor::maybeShowCompletion);
     connect(this, &QPlainTextEdit::textChanged, this, [this] {
+        if (m_findBar && m_findBar->isVisible()) updateFindMatches(false);
         if (m_suppress) {
             m_suppress = false;
             return;
@@ -171,8 +181,9 @@ ScriptEditor::ScriptEditor(QWidget* parent)
     m_hoverTimer.setInterval(150);
     connect(&m_hoverTimer, &QTimer::timeout, this, [this] {
         if (m_hoveredWord.isEmpty()) return;
-        QTextCursor c = cursorForPosition(mapFromGlobal(QCursor::pos()));
+        QTextCursor c = cursorForPosition(viewport()->mapFromGlobal(QCursor::pos()));
         QString word;
+        QString chainText;
         {
             const QString line = c.block().text();
             int p = c.positionInBlock();
@@ -182,9 +193,20 @@ ScriptEditor::ScriptEditor(QWidget* parent)
             int e = p;
             while (e < line.size() && isId(line[e])) ++e;
             word = line.mid(s, e - s);
+            if (s > 0 && line[s - 1] == '.') {
+                int chain = s - 1;
+                while (chain > 0 && (isId(line[chain - 1]) || line[chain - 1] == '.')) --chain;
+                chainText = line.mid(chain, s - 1 - chain);
+            }
         }
         if (word != m_hoveredWord || m_hoveredWord.isEmpty()) return;
-        const auto matches = collectMatches(word);
+        QList<CompletionItemData> matches;
+        if (!chainText.isEmpty() && m_hints) {
+            for (const auto& cand : m_hints->complete(toPlainText(), m_filePath, chainText, word))
+                if (cand.name.compare(word, Qt::CaseInsensitive) == 0) matches.append(cand);
+        } else {
+            matches = collectMatches(word);
+        }
         if (matches.isEmpty()) return;
 
         const QFont ef(Settings::editorFont(), Settings::hoverFontSize());
@@ -229,6 +251,7 @@ ScriptEditor::ScriptEditor(QWidget* parent)
         QToolTip::showText(QCursor::pos(), html, this);
     });
 
+    buildFindBar();
     applySettings(); // font + completion params (needs m_astView/m_completeTimer)
     lineNumberArea->update();
     lineNumberArea->setMouseTracking(true);
@@ -269,7 +292,7 @@ int ScriptEditor::lineNumberAreaWidth() const {
     return 18 + AXC_FONT_METRICS_TEXT_WIDTH(fontMetrics(), QLatin1Char('9')) * digits;
 }
 
-void ScriptEditor::setBreakpoints(const QSet<int>& _rows) {
+void ScriptEditor::setBreakpoints(const QMap<int, BreakpointKind>& _rows) {
     if (m_breakpoints == _rows) return;
     m_breakpoints = _rows;
     if (lineNumberArea) lineNumberArea->update();
@@ -283,6 +306,12 @@ void ScriptEditor::gutterClicked(int _y) {
 void ScriptEditor::lineNumberAreaPaintEvent(QPaintEvent* _e) {
     QPainter painter(lineNumberArea);
     painter.fillRect(_e->rect(), QColor(0x28, 0x28, 0x28)); // bg0
+    painter.setPen(QColor(0x3c, 0x38, 0x36));
+    const int edge = lineNumberArea->width() - 1;
+    painter.drawLine(edge, _e->rect().top(), edge, _e->rect().bottom());
+
+    const int curBlock = textCursor().blockNumber();
+    const int fh = fontMetrics().height();
 
     QTextBlock block = firstVisibleBlock();
     int blockNumber = block.blockNumber();
@@ -291,14 +320,50 @@ void ScriptEditor::lineNumberAreaPaintEvent(QPaintEvent* _e) {
 
     while (block.isValid() && top <= _e->rect().bottom()) {
         if (block.isVisible() && bottom >= _e->rect().top()) {
-            painter.setPen(QColor(0xa8, 0x99, 0x84)); // fg4
-            painter.drawText(0, top, lineNumberArea->width() - 6, fontMetrics().height(),
-                             Qt::AlignRight, QString::number(blockNumber + 1));
-            if (m_breakpoints.contains(blockNumber + 1)) {
+            const int row = blockNumber + 1;
+            painter.setPen(blockNumber == curBlock ? QColor(0xeb, 0xdb, 0xb2) : QColor(0x92, 0x83, 0x74));
+            painter.drawText(0, top, lineNumberArea->width() - 6, fh, Qt::AlignRight, QString::number(row));
+
+            const auto bp = m_breakpoints.constFind(row);
+            if (bp != m_breakpoints.constEnd()) {
+                painter.save();
+                painter.setRenderHint(QPainter::Antialiasing, true);
+                const int cy = top + fh / 2;
+                const int cx = 7;
+                if (bp.value() == BreakpointKind::Disabled) {
+                    painter.setPen(QPen(QColor(0x92, 0x83, 0x74), 1.4)); // gruvbox gray ring
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawEllipse(QPointF(cx, cy), 3.6, 3.6);
+                } else if (bp.value() == BreakpointKind::Log) {
+                    const QPolygonF diamond = {QPointF(cx, cy - 4.0), QPointF(cx + 4.0, cy),
+                                               QPointF(cx, cy + 4.0), QPointF(cx - 4.0, cy)};
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(QColor(0x8e, 0xc0, 0x7c)); // gruvbox aqua
+                    painter.drawPolygon(diamond);
+                } else if (bp.value() == BreakpointKind::Conditional) {
+                    painter.setPen(QPen(QColor(0xfe, 0x80, 0x19), 1.6)); // gruvbox orange ring
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawEllipse(QPointF(cx, cy), 3.6, 3.6);
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(QColor(0xfe, 0x80, 0x19));
+                    painter.drawEllipse(QPointF(cx, cy), 1.3, 1.3);
+                } else {
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(QColor(0xfb, 0x49, 0x34)); // gruvbox red
+                    painter.drawEllipse(QPointF(cx, cy), 4.0, 4.0);
+                }
+                painter.restore();
+            }
+
+            if (row == m_execRow) {
+                painter.save();
+                painter.setRenderHint(QPainter::Antialiasing, true);
+                const int cy = top + fh / 2;
+                const QPolygonF arrow = {QPointF(3.0, cy - 4.0), QPointF(11.0, cy), QPointF(3.0, cy + 4.0)};
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(QColor(0xfb, 0x49, 0x34)); // gruvbox red
-                const int dot = 8;
-                painter.drawEllipse(QRect(3, top + (fontMetrics().height() - dot) / 2, dot, dot));
+                painter.setBrush(QColor(0xfa, 0xbd, 0x2f)); // gruvbox yellow
+                painter.drawPolygon(arrow);
+                painter.restore();
             }
         }
         block = block.next();
@@ -313,6 +378,8 @@ void ScriptEditor::resizeEvent(QResizeEvent* _e) {
     const QRect cr = contentsRect();
     lineNumberArea->setGeometry(QRect(cr.left(), cr.top(), lineNumberAreaWidth(), cr.height()));
     layoutAstOverlay();
+    layoutExtBanner();
+    layoutFindBar();
 }
 
 void ScriptEditor::contextMenuEvent(QContextMenuEvent* _ev) {
@@ -331,7 +398,12 @@ void ScriptEditor::execContextMenu(const QPoint& _globalPos) {
     menu.addSeparator();
     menu.addAction("运行", this, [this] { emit runRequested(); })->setEnabled(!ro);
     menu.addAction("格式化", this, [this] { emit formatRequested(); })->setEnabled(!ro);
-    menu.addAction(isAstMode() ? "返回原文" : "查看 AST", this, [this] { emit astRequested(); });
+    if (isAstMode()) {
+        menu.addAction("返回原文", this, &ScriptEditor::restoreSource);
+    } else {
+        menu.addAction("查看 AST", this, [this] { emit astRequested(); });
+        menu.addAction("查看字节码", this, [this] { emit bcRequested(); });
+    }
     menu.exec(_globalPos);
 }
 
@@ -360,8 +432,13 @@ void ScriptEditor::layoutAstOverlay() {
 }
 
 void ScriptEditor::showAst(const QString& _ast) {
+    closeFindBar();
+    delete m_astHl;
+    m_astHl = new AsAstHighlighter(m_astView->document());
+    if (m_astLabel) m_astLabel->setText(tr("AST 视图"));
     m_astView->setPlainText(_ast);
     m_astMode = true;
+    m_bcMode = false;
     m_showLineNumbers = false;
     updateGutter();
     setReadOnly(true); // the underlying editor must not accept keys either
@@ -374,8 +451,29 @@ void ScriptEditor::showAst(const QString& _ast) {
     m_astView->moveCursor(QTextCursor::Start);
 }
 
+void ScriptEditor::showBc(const QString& _bc) {
+    closeFindBar();
+    delete m_astHl;
+    m_astHl = new AsBcHighlighter(m_astView->document());
+    if (m_astLabel) m_astLabel->setText(tr("字节码视图"));
+    m_astView->setPlainText(_bc);
+    m_astMode = true;
+    m_bcMode = true;
+    m_showLineNumbers = false;
+    updateGutter();
+    setReadOnly(true);
+    layoutAstOverlay();
+    m_astBar->show();
+    m_astView->show();
+    m_astView->raise();
+    m_astBar->raise();
+    m_astView->setFocus();
+    m_astView->moveCursor(QTextCursor::Start);
+}
+
 void ScriptEditor::restoreSource() {
     m_astMode = false;
+    m_bcMode = false;
     m_showLineNumbers = true;
     updateGutter();
     m_astBar->hide();
@@ -388,23 +486,176 @@ void ScriptEditor::restoreSource() {
 void ScriptEditor::setExecutionLine(int _row) {
     m_execRow = _row;
     rebuildSelections();
+    if (lineNumberArea) lineNumberArea->update();
 }
 
 void ScriptEditor::clearExecutionLine() {
     if (m_execRow < 0) return;
     m_execRow = -1;
     rebuildSelections();
+    if (lineNumberArea) lineNumberArea->update();
 }
 
 void ScriptEditor::rebuildSelections() {
     QList<QTextEdit::ExtraSelection> sel;
-    QTextEdit::ExtraSelection cur; // current line (vim-style), bg1 — painted first (bottom)
+    const QTextCursor tc = textCursor();
+
+    // 1. current line (vim-style), bg1 — painted first (bottom)
+    QTextEdit::ExtraSelection cur;
     cur.format.setBackground(QColor(0x3c, 0x38, 0x36));
     cur.format.setProperty(QTextFormat::FullWidthSelection, true);
-    cur.cursor = textCursor();
+    cur.cursor = tc;
     cur.cursor.clearSelection();
     sel.append(cur);
-    if (m_execRow >= 0) { // paused statement, gruvbox blue — last = topmost, covers the cursor line
+
+    // 2. same-word highlight across visible viewport lines
+    auto isId = [](QChar _ch) { return _ch.isLetterOrNumber() || _ch == '_' || _ch == '$'; };
+    QString word;
+    int skipStart = -1, skipEnd = -1;
+    if (tc.hasSelection()) {
+        const QString s = tc.selectedText();
+        bool allId = !s.isEmpty();
+        for (QChar ch : s)
+            if (!isId(ch)) {
+                allId = false;
+                break;
+            }
+        if (allId) {
+            word = s;
+            skipStart = tc.selectionStart();
+            skipEnd = tc.selectionEnd();
+        }
+    } else {
+        const QString line = tc.block().text();
+        const int p = tc.positionInBlock();
+        int s = p;
+        while (s > 0 && isId(line[s - 1])) --s;
+        int e = p;
+        while (e < line.size() && isId(line[e])) ++e;
+        if (e > s) {
+            word = line.mid(s, e - s);
+            skipStart = tc.block().position() + s;
+            skipEnd = tc.block().position() + e;
+        }
+    }
+    if (!word.isEmpty() && word.size() >= 2) {
+        QTextBlock b = firstVisibleBlock();
+        const int vpBottom = viewport()->height();
+        while (b.isValid() && blockBoundingGeometry(b).translated(contentOffset()).top() <= vpBottom) {
+            if (b.isVisible()) {
+                const QString t = b.text();
+                int idx = 0;
+                while ((idx = t.indexOf(word, idx)) >= 0) {
+                    const bool leftOk = idx == 0 || !isId(t[idx - 1]);
+                    const bool rightOk = idx + word.size() == t.size() || !isId(t[idx + word.size()]);
+                    const int absStart = b.position() + idx;
+                    const int absEnd = absStart + word.size();
+                    if (leftOk && rightOk && !(absStart == skipStart && absEnd == skipEnd)) {
+                        QTextEdit::ExtraSelection w;
+                        w.format.setBackground(QColor(0x50, 0x49, 0x45));
+                        w.cursor = QTextCursor(document());
+                        w.cursor.setPosition(absStart);
+                        w.cursor.setPosition(absEnd, QTextCursor::KeepAnchor);
+                        sel.append(w);
+                    }
+                    idx += word.size();
+                }
+            }
+            b = b.next();
+        }
+    }
+
+    // 3. matching bracket highlight: check char before or at cursor
+    if (!tc.hasSelection()) {
+        auto matchPair = [](QChar _ch, QChar& _peer, int& _dir) -> bool {
+            switch (_ch.unicode()) {
+            case '(':
+                _peer = ')';
+                _dir = 1;
+                return true;
+            case '[':
+                _peer = ']';
+                _dir = 1;
+                return true;
+            case '{':
+                _peer = '}';
+                _dir = 1;
+                return true;
+            case ')':
+                _peer = '(';
+                _dir = -1;
+                return true;
+            case ']':
+                _peer = '[';
+                _dir = -1;
+                return true;
+            case '}':
+                _peer = '{';
+                _dir = -1;
+                return true;
+            default: return false;
+            }
+        };
+        const QTextDocument* doc = document();
+        const int pos = tc.position();
+        int openPos = -1;
+        QChar ch, peer;
+        int dir = 0;
+        if (pos > 0 && matchPair(doc->characterAt(pos - 1), peer, dir)) {
+            openPos = pos - 1;
+            ch = doc->characterAt(openPos);
+        } else if (pos < doc->characterCount() - 1 && matchPair(doc->characterAt(pos), peer, dir)) {
+            openPos = pos;
+            ch = doc->characterAt(openPos);
+        }
+        if (openPos >= 0) {
+            const int maxScan = 20000;
+            const int total = doc->characterCount();
+            int depth = 1;
+            int found = -1;
+            for (int step = 1, p = openPos + dir; step <= maxScan && p >= 0 && p < total; ++step, p += dir) {
+                const QChar c = doc->characterAt(p);
+                if (c == ch) ++depth;
+                else if (c == peer && --depth == 0) {
+                    found = p;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                for (int bp : {openPos, found}) {
+                    QTextEdit::ExtraSelection br;
+                    br.format.setBackground(QColor(0x83, 0xa5, 0x98, 90));
+                    br.format.setForeground(QColor(0xfb, 0xf1, 0xc7));
+                    br.format.setFontWeight(QFont::Bold);
+                    br.cursor = QTextCursor(document());
+                    br.cursor.setPosition(bp);
+                    br.cursor.setPosition(bp + 1, QTextCursor::KeepAnchor);
+                    sel.append(br);
+                }
+            }
+        }
+    }
+
+    // 4. inline find matches
+    if (m_findBar && m_findBar->isVisible() && !m_findMatches.isEmpty()) {
+        for (int i = 0; i < m_findMatches.size(); ++i) {
+            const auto& m = m_findMatches[i];
+            QTextEdit::ExtraSelection fm;
+            if (i == m_findIndex) {
+                fm.format.setBackground(QColor(0xfa, 0xbd, 0x2f, 150));
+                fm.format.setForeground(QColor(0x28, 0x28, 0x28));
+            } else {
+                fm.format.setBackground(QColor(0xfe, 0x80, 0x19, 70));
+            }
+            fm.cursor = QTextCursor(document());
+            fm.cursor.setPosition(m.first);
+            fm.cursor.setPosition(m.first + m.second, QTextCursor::KeepAnchor);
+            sel.append(fm);
+        }
+    }
+
+    // 5. paused statement, gruvbox blue — last = topmost, covers the cursor line
+    if (m_execRow >= 0) {
         QTextEdit::ExtraSelection hit;
         hit.format.setBackground(QColor(0x83, 0xa5, 0x98, 100)); // muted teal over the line bg
         hit.format.setForeground(QColor(0xfb, 0xf1, 0xc7));
@@ -420,6 +671,161 @@ void ScriptEditor::gotoLine(int _row) {
     QTextCursor c(document()->findBlockByNumber(_row - 1));
     setTextCursor(c);
     centerCursor();
+}
+
+void ScriptEditor::formatSource() {
+    if (m_astMode || isReadOnly()) return;
+    const std::string src = toPlainText().toStdString();
+    alx::bytes b(src);
+    const std::string fmt = alx::script::engine::prtfmt(alx::bytes_view(b)).to_string();
+    if (fmt.empty() || fmt == src) return;
+
+    const QTextCursor prev = textCursor();
+    const int prevBlock = prev.blockNumber();
+    const int prevCol = prev.positionInBlock();
+    const int vscroll = verticalScrollBar()->value();
+
+    QTextCursor c = textCursor();
+    c.beginEditBlock();
+    c.select(QTextCursor::Document);
+    c.insertText(QString::fromStdString(fmt)); // undoable, marks dirty via textChanged
+    c.endEditBlock();
+
+    QTextBlock target = document()->findBlockByNumber(qMin(prevBlock, blockCount() - 1));
+    QTextCursor restored(target);
+    restored.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor,
+                          qMin(prevCol, target.text().size()));
+    setTextCursor(restored);
+    verticalScrollBar()->setValue(vscroll);
+}
+
+void ScriptEditor::toggleComment() {
+    if (m_astMode || isReadOnly()) return;
+    QTextCursor c = textCursor();
+    const int startPos = c.hasSelection() ? c.selectionStart() : c.position();
+    const int endPos = c.hasSelection() ? c.selectionEnd() : c.position();
+    QTextBlock first = document()->findBlock(startPos);
+    QTextBlock last = document()->findBlock(endPos);
+    if (c.hasSelection() && last.position() == endPos && last != first) last = last.previous();
+
+    bool allCommented = true;
+    int minIndent = -1;
+    for (QTextBlock b = first; b.isValid(); b = b.next()) {
+        const QString t = b.text();
+        int i = 0;
+        while (i < t.size() && (t[i] == ' ' || t[i] == '\t')) ++i;
+        if (i < t.size()) {
+            if (!t.mid(i).startsWith(QLatin1String("//"))) allCommented = false;
+            if (minIndent < 0 || i < minIndent) minIndent = i;
+        }
+        if (b == last) break;
+    }
+    if (minIndent < 0) minIndent = 0;
+
+    c.beginEditBlock();
+    for (QTextBlock b = first; b.isValid(); b = b.next()) {
+        const QString t = b.text();
+        int i = 0;
+        while (i < t.size() && (t[i] == ' ' || t[i] == '\t')) ++i;
+        if (allCommented) {
+            if (i < t.size() && t.mid(i).startsWith(QLatin1String("//"))) {
+                const int removeLen = (i + 2 < t.size() && t[i + 2] == ' ') ? 3 : 2;
+                QTextCursor lineCur(b);
+                lineCur.setPosition(b.position() + i);
+                lineCur.setPosition(b.position() + i + removeLen, QTextCursor::KeepAnchor);
+                lineCur.removeSelectedText();
+            }
+        } else if (i < t.size() || first == last) {
+            QTextCursor lineCur(b);
+            lineCur.setPosition(b.position() + qMin(minIndent, t.size()));
+            lineCur.insertText(QStringLiteral("// "));
+        }
+        if (b == last) break;
+    }
+    c.endEditBlock();
+}
+
+void ScriptEditor::openFindBar(bool _withReplace) {
+    if (m_astMode) return;
+    if (!m_findBar) buildFindBar();
+    m_replaceRow->setVisible(_withReplace);
+    m_replaceToggle->setChecked(_withReplace);
+    const QTextCursor tc = textCursor();
+    if (tc.hasSelection()) {
+        const QString sel = tc.selectedText();
+        if (!sel.contains(QChar(0x2029)) && !sel.contains('\n'))
+            m_findEdit->setText(sel);
+    }
+    m_findBar->show();
+    layoutFindBar();
+    m_findBar->raise();
+    m_findEdit->setFocus();
+    m_findEdit->selectAll();
+    updateFindMatches(false);
+}
+
+void ScriptEditor::closeFindBar() {
+    if (!m_findBar || !m_findBar->isVisible()) return;
+    m_findBar->hide();
+    m_findMatches.clear();
+    m_findIndex = -1;
+    rebuildSelections();
+    setFocus();
+}
+
+void ScriptEditor::gotoDefinition() {
+    if (m_astMode) return;
+    const QString word = wordAtCursor(textCursor());
+    if (!word.isEmpty()) jumpToSymbol(word);
+}
+
+void ScriptEditor::navigateBack() {
+    if (m_astMode || m_navStack.isEmpty()) return;
+    const auto pos = m_navStack.takeLast();
+    QTextBlock b = document()->findBlockByNumber(qMin(pos.first, qMax(0, blockCount() - 1)));
+    QTextCursor c(b);
+    c.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor, qMin(pos.second, b.text().size()));
+    setTextCursor(c);
+    centerCursor();
+}
+
+void ScriptEditor::showExternalChangeBanner() {
+    if (!m_extBar) {
+        m_extBar = new QWidget(this);
+        m_extBar->setObjectName(QStringLiteral("extBar"));
+        auto* lay = new QHBoxLayout(m_extBar);
+        lay->setContentsMargins(10, 2, 6, 2);
+        lay->setSpacing(6);
+        auto* lbl = new QLabel(tr("文件已在外部修改"), m_extBar);
+        lbl->setObjectName(QStringLiteral("extBarLabel"));
+        auto* reloadBtn = new QToolButton(m_extBar);
+        reloadBtn->setText(tr("重新加载"));
+        reloadBtn->setAutoRaise(true);
+        reloadBtn->setCursor(Qt::PointingHandCursor);
+        auto* ignoreBtn = new QToolButton(m_extBar);
+        ignoreBtn->setText(tr("忽略"));
+        ignoreBtn->setAutoRaise(true);
+        ignoreBtn->setCursor(Qt::PointingHandCursor);
+        lay->addWidget(lbl);
+        lay->addStretch();
+        lay->addWidget(reloadBtn);
+        lay->addWidget(ignoreBtn);
+        connect(reloadBtn, &QToolButton::clicked, this, [this] {
+            hideExternalChangeBanner();
+            emit reloadRequested();
+        });
+        connect(ignoreBtn, &QToolButton::clicked, this, &ScriptEditor::hideExternalChangeBanner);
+    }
+    m_extBar->show();
+    layoutExtBanner();
+    m_extBar->raise();
+    layoutFindBar();
+}
+
+void ScriptEditor::hideExternalChangeBanner() {
+    if (!m_extBar || !m_extBar->isVisible()) return;
+    m_extBar->hide();
+    layoutFindBar();
 }
 
 void ScriptEditor::maybeShowCompletion() {
@@ -480,11 +886,19 @@ void ScriptEditor::maybeShowCompletion() {
         for (const auto& d : m_staticItems)
             if (d.kind == CompletionItemData::Extend && d.name.startsWith(token, Qt::CaseInsensitive)) cands.append(d);
     } else {
-        // keywords / builtins / literals only — user-level candidates (user
-        // defs, variables) are a reserved extension point, not implemented
+        QSet<QString> added;
         for (const auto& d : m_staticItems)
             if (d.kind != CompletionItemData::Extend && d.kind != CompletionItemData::Define)
-                if (d.name.startsWith(token, Qt::CaseInsensitive)) cands.append(d);
+                if (d.name.startsWith(token, Qt::CaseInsensitive)) {
+                    cands.append(d);
+                    added.insert(d.name);
+                }
+        for (const auto& ls : localSymbols())
+            if (!added.contains(ls.item.name) &&
+                ls.item.name.startsWith(token, Qt::CaseInsensitive)) {
+                cands.append(ls.item);
+                added.insert(ls.item.name);
+            }
     }
     if (cands.isEmpty()) {
         hideCompletion();
@@ -714,6 +1128,13 @@ void ScriptEditor::keyPressEvent(QKeyEvent* _ev) {
         moveLines(1);
         return;
     }
+    if (!m_astMode && !isReadOnly()) {
+        if ((_ev->key() == Qt::Key_Return || _ev->key() == Qt::Key_Enter) &&
+            (_ev->modifiers() == Qt::NoModifier || _ev->modifiers() == Qt::KeypadModifier)) {
+            if (handleEnterIndent()) return;
+        }
+        if (handleAutoPair(_ev)) return;
+    }
     QPlainTextEdit::keyPressEvent(_ev);
 }
 
@@ -831,24 +1252,32 @@ void ScriptEditor::moveLines(int _dir) {
 
 void ScriptEditor::mousePressEvent(QMouseEvent* _ev) {
     hideCompletion();
+    if (!m_astMode && _ev->button() == Qt::LeftButton &&
+        _ev->modifiers().testFlag(Qt::ControlModifier)) {
+        const QString word = wordAtCursor(cursorForPosition(_ev->pos()));
+        if (!word.isEmpty() && jumpToSymbol(word)) return;
+    }
     QPlainTextEdit::mousePressEvent(_ev);
 }
 
 void ScriptEditor::mouseMoveEvent(QMouseEvent* _ev) {
     QPlainTextEdit::mouseMoveEvent(_ev);
-    if (!Settings::hoverEnabled() || m_astMode || isReadOnly()) return;
-    if (m_popup->isVisible()) return;
+    if (m_astMode || isReadOnly()) return;
 
-    QTextCursor c = cursorForPosition(_ev->pos());
-    const QString line = c.block().text();
-    int p = c.positionInBlock();
-    auto isId = [](QChar ch) { return ch.isLetterOrNumber() || ch == '_' || ch == '$'; };
-    int s = p;
-    while (s > 0 && isId(line[s - 1])) --s;
-    int e = p;
-    while (e < line.size() && isId(line[e])) ++e;
-    const QString word = line.mid(s, e - s);
+    const QString word = wordAtCursor(cursorForPosition(_ev->pos()));
+    if (_ev->modifiers().testFlag(Qt::ControlModifier) && !word.isEmpty()) {
+        bool hasDef = false;
+        for (const auto& ls : localSymbols())
+            if (ls.item.name == word) {
+                hasDef = true;
+                break;
+            }
+        viewport()->setCursor(hasDef ? Qt::PointingHandCursor : Qt::IBeamCursor);
+    } else {
+        viewport()->setCursor(Qt::IBeamCursor);
+    }
 
+    if (!Settings::hoverEnabled() || m_popup->isVisible()) return;
     if (word.isEmpty()) {
         if (!m_hoveredWord.isEmpty()) hideHoverTooltip();
         return;
@@ -861,6 +1290,7 @@ void ScriptEditor::mouseMoveEvent(QMouseEvent* _ev) {
 
 void ScriptEditor::leaveEvent(QEvent* _ev) {
     QPlainTextEdit::leaveEvent(_ev);
+    viewport()->setCursor(Qt::IBeamCursor);
     hideHoverTooltip();
 }
 
@@ -874,10 +1304,380 @@ QList<CompletionItemData> ScriptEditor::collectMatches(const QString& _word) con
     QList<CompletionItemData> result;
     for (const auto& d : m_staticItems)
         if (d.name.compare(_word, Qt::CaseInsensitive) == 0) result.append(d);
+    if (result.isEmpty()) {
+        for (const auto& ls : localSymbols())
+            if (ls.item.name == _word) {
+                result.append(ls.item);
+                break;
+            }
+    }
     return result;
 }
 
 void ScriptEditor::inputMethodEvent(QInputMethodEvent* _ev) {
     m_imeComposing = !_ev->preeditString().isEmpty();
     QPlainTextEdit::inputMethodEvent(_ev);
+}
+
+bool ScriptEditor::eventFilter(QObject* _obj, QEvent* _ev) {
+    if ((_obj == m_findEdit || _obj == m_replaceEdit) && _ev->type() == QEvent::KeyPress) {
+        auto* ke = static_cast<QKeyEvent*>(_ev);
+        if (ke->key() == Qt::Key_Escape) {
+            closeFindBar();
+            return true;
+        }
+        if (_obj == m_findEdit && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)) {
+            findStep(ke->modifiers().testFlag(Qt::ShiftModifier) ? -1 : 1);
+            return true;
+        }
+        if (_obj == m_replaceEdit && (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)) {
+            replaceCurrent();
+            return true;
+        }
+    }
+    return QPlainTextEdit::eventFilter(_obj, _ev);
+}
+
+void ScriptEditor::buildFindBar() {
+    m_findBar = new QFrame(this);
+    m_findBar->setObjectName(QStringLiteral("findBar"));
+    auto* root = new QVBoxLayout(m_findBar);
+    root->setContentsMargins(6, 5, 6, 5);
+    root->setSpacing(4);
+
+    auto makeTool = [this](const QString& _tip, bool _checkable = false) {
+        auto* b = new QToolButton(m_findBar);
+        b->setToolTip(_tip);
+        b->setCheckable(_checkable);
+        b->setFixedSize(22, 22);
+        b->setAutoRaise(true);
+        b->setCursor(Qt::PointingHandCursor);
+        return b;
+    };
+
+    auto* findRow = new QHBoxLayout;
+    findRow->setContentsMargins(0, 0, 0, 0);
+    findRow->setSpacing(3);
+
+    m_replaceToggle = makeTool(tr("展开替换"), true);
+    m_replaceToggle->setIcon(gui::icons::load(QStringLiteral("chevron-right")));
+    m_replaceToggle->setIconSize(QSize(10, 10));
+
+    m_findEdit = new QLineEdit(m_findBar);
+    m_findEdit->setPlaceholderText(tr("查找…"));
+    m_findEdit->setMinimumWidth(180);
+    m_findEdit->setFixedHeight(22);
+    m_findEdit->installEventFilter(this);
+
+    m_findCount = new QLabel(QStringLiteral("0/0"), m_findBar);
+    m_findCount->setStyleSheet(QStringLiteral("color:#a89984;padding:0 4px;"));
+    m_findCount->setMinimumWidth(36);
+    m_findCount->setAlignment(Qt::AlignCenter);
+
+    m_findCase = makeTool(tr("区分大小写"), true);
+    m_findCase->setText(QStringLiteral("Aa"));
+    m_findRegex = makeTool(tr("正则表达式"), true);
+    m_findRegex->setText(QStringLiteral(".*"));
+
+    auto* prevBtn = makeTool(tr("上一个 (Shift+Enter)"));
+    prevBtn->setIcon(gui::icons::load(QStringLiteral("chevron-up")));
+    prevBtn->setIconSize(QSize(10, 10));
+    auto* nextBtn = makeTool(tr("下一个 (Enter)"));
+    nextBtn->setIcon(gui::icons::load(QStringLiteral("chevron-down")));
+    nextBtn->setIconSize(QSize(10, 10));
+    auto* closeBtn = makeTool(tr("关闭 (Esc)"));
+    closeBtn->setIcon(gui::icons::load(QStringLiteral("close")));
+    closeBtn->setIconSize(QSize(11, 11));
+
+    findRow->addWidget(m_replaceToggle);
+    findRow->addWidget(m_findEdit, 1);
+    findRow->addWidget(m_findCount);
+    findRow->addWidget(m_findCase);
+    findRow->addWidget(m_findRegex);
+    findRow->addWidget(prevBtn);
+    findRow->addWidget(nextBtn);
+    findRow->addWidget(closeBtn);
+    root->addLayout(findRow);
+
+    m_replaceRow = new QWidget(m_findBar);
+    auto* repLay = new QHBoxLayout(m_replaceRow);
+    repLay->setContentsMargins(25, 0, 0, 0);
+    repLay->setSpacing(4);
+    m_replaceEdit = new QLineEdit(m_replaceRow);
+    m_replaceEdit->setPlaceholderText(tr("替换为…"));
+    m_replaceEdit->setFixedHeight(22);
+    m_replaceEdit->installEventFilter(this);
+    auto* repOne = new QPushButton(tr("替换"), m_replaceRow);
+    repOne->setFixedHeight(22);
+    auto* repAll = new QPushButton(tr("全部"), m_replaceRow);
+    repAll->setFixedHeight(22);
+    repLay->addWidget(m_replaceEdit, 1);
+    repLay->addWidget(repOne);
+    repLay->addWidget(repAll);
+    m_replaceRow->hide();
+    root->addWidget(m_replaceRow);
+
+    connect(m_replaceToggle, &QToolButton::toggled, this, [this](bool _on) {
+        m_replaceRow->setVisible(_on);
+        m_replaceToggle->setIcon(
+            gui::icons::load(_on ? QStringLiteral("chevron-down") : QStringLiteral("chevron-right")));
+        layoutFindBar();
+    });
+    connect(m_findEdit, &QLineEdit::textChanged, this, [this] { updateFindMatches(true); });
+    connect(m_findCase, &QToolButton::toggled, this, [this] { updateFindMatches(true); });
+    connect(m_findRegex, &QToolButton::toggled, this, [this] { updateFindMatches(true); });
+    connect(prevBtn, &QToolButton::clicked, this, [this] { findStep(-1); });
+    connect(nextBtn, &QToolButton::clicked, this, [this] { findStep(1); });
+    connect(closeBtn, &QToolButton::clicked, this, &ScriptEditor::closeFindBar);
+    connect(repOne, &QPushButton::clicked, this, &ScriptEditor::replaceCurrent);
+    connect(repAll, &QPushButton::clicked, this, &ScriptEditor::replaceAll);
+
+    m_findBar->hide();
+}
+
+void ScriptEditor::layoutFindBar() {
+    if (!m_findBar || !m_findBar->isVisible()) return;
+    m_findBar->adjustSize();
+    const QRect vp = viewport()->geometry();
+    const int topOff = (m_extBar && m_extBar->isVisible()) ? m_extBar->height() + 4 : 6;
+    const int w = qMin(qMax(m_findBar->sizeHint().width(), 360), qMax(200, vp.width() - 16));
+    const int h = m_findBar->sizeHint().height();
+    m_findBar->setGeometry(vp.right() - w - 8, vp.top() + topOff, w, h);
+}
+
+void ScriptEditor::layoutExtBanner() {
+    if (!m_extBar || !m_extBar->isVisible()) return;
+    const QRect vp = viewport()->geometry();
+    m_extBar->setGeometry(vp.left(), vp.top(), vp.width(), 28);
+}
+
+void ScriptEditor::updateFindMatches(bool _jumpToCurrent) {
+    m_findMatches.clear();
+    m_findIndex = -1;
+    const QString pattern = m_findEdit ? m_findEdit->text() : QString();
+    if (pattern.isEmpty()) {
+        if (m_findCount) m_findCount->setText(QStringLiteral("0/0"));
+        rebuildSelections();
+        return;
+    }
+
+    const QString text = toPlainText();
+    const Qt::CaseSensitivity cs = m_findCase->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    if (m_findRegex->isChecked()) {
+        QRegularExpression::PatternOptions opts = QRegularExpression::MultilineOption;
+        if (cs == Qt::CaseInsensitive) opts |= QRegularExpression::CaseInsensitiveOption;
+        const QRegularExpression re(pattern, opts);
+        if (re.isValid()) {
+            auto it = re.globalMatch(text);
+            while (it.hasNext()) {
+                const auto m = it.next();
+                if (m.capturedLength() > 0) m_findMatches.append({m.capturedStart(), m.capturedLength()});
+            }
+        }
+    } else {
+        int pos = 0;
+        while ((pos = text.indexOf(pattern, pos, cs)) >= 0) {
+            m_findMatches.append({pos, pattern.size()});
+            pos += pattern.size();
+        }
+    }
+
+    if (!m_findMatches.isEmpty()) {
+        const int curPos = textCursor().selectionStart();
+        m_findIndex = 0;
+        for (int i = 0; i < m_findMatches.size(); ++i) {
+            if (m_findMatches[i].first >= curPos) {
+                m_findIndex = i;
+                break;
+            }
+        }
+        if (_jumpToCurrent) {
+            QTextCursor c(document());
+            c.setPosition(m_findMatches[m_findIndex].first);
+            c.setPosition(m_findMatches[m_findIndex].first + m_findMatches[m_findIndex].second,
+                          QTextCursor::KeepAnchor);
+            setTextCursor(c);
+            centerCursor();
+        }
+    }
+    m_findCount->setText(m_findMatches.isEmpty()
+                             ? QStringLiteral("0/0")
+                             : QStringLiteral("%1/%2").arg(m_findIndex + 1).arg(m_findMatches.size()));
+    rebuildSelections();
+}
+
+void ScriptEditor::findStep(int _dir) {
+    if (m_findMatches.isEmpty()) {
+        updateFindMatches(true);
+        return;
+    }
+    const int n = m_findMatches.size();
+    m_findIndex = (m_findIndex + _dir + n) % n;
+    QTextCursor c(document());
+    c.setPosition(m_findMatches[m_findIndex].first);
+    c.setPosition(m_findMatches[m_findIndex].first + m_findMatches[m_findIndex].second,
+                  QTextCursor::KeepAnchor);
+    setTextCursor(c);
+    centerCursor();
+    m_findCount->setText(QStringLiteral("%1/%2").arg(m_findIndex + 1).arg(n));
+    rebuildSelections();
+}
+
+void ScriptEditor::replaceCurrent() {
+    if (m_astMode || isReadOnly() || m_findMatches.isEmpty()) return;
+    if (m_findIndex < 0 || m_findIndex >= m_findMatches.size()) m_findIndex = 0;
+    const auto m = m_findMatches[m_findIndex];
+    QTextCursor c(document());
+    c.setPosition(m.first);
+    c.setPosition(m.first + m.second, QTextCursor::KeepAnchor);
+    c.insertText(m_replaceEdit->text());
+    setTextCursor(c);
+    updateFindMatches(true);
+}
+
+void ScriptEditor::replaceAll() {
+    if (m_astMode || isReadOnly() || m_findMatches.isEmpty()) return;
+    const QString rep = m_replaceEdit->text();
+    QTextCursor c = textCursor();
+    c.beginEditBlock();
+    for (int i = m_findMatches.size() - 1; i >= 0; --i) {
+        c.setPosition(m_findMatches[i].first);
+        c.setPosition(m_findMatches[i].first + m_findMatches[i].second, QTextCursor::KeepAnchor);
+        c.insertText(rep);
+    }
+    c.endEditBlock();
+    updateFindMatches(false);
+}
+
+bool ScriptEditor::handleAutoPair(QKeyEvent* _ev) {
+    // delete both halves of an empty pair on Backspace
+    if (_ev->key() == Qt::Key_Backspace && _ev->modifiers() == Qt::NoModifier) {
+        QTextCursor c = textCursor();
+        if (!c.hasSelection() && c.position() > 0 && c.position() < document()->characterCount() - 1) {
+            const QChar left = document()->characterAt(c.position() - 1);
+            const QChar right = document()->characterAt(c.position());
+            if ((left == '(' && right == ')') || (left == '[' && right == ']') ||
+                (left == '{' && right == '}') || (left == '"' && right == '"') ||
+                (left == '\'' && right == '\'')) {
+                c.beginEditBlock();
+                c.deletePreviousChar();
+                c.deleteChar();
+                c.endEditBlock();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const QString txt = _ev->text();
+    if (txt.size() != 1) return false;
+    const QChar ch = txt[0];
+    QTextCursor c = textCursor();
+
+    // typing a closing bracket/quote over the same char skips past it
+    if (!c.hasSelection() && (ch == ')' || ch == ']' || ch == '}' || ch == '"' || ch == '\'')) {
+        if (c.position() < document()->characterCount() - 1 && document()->characterAt(c.position()) == ch) {
+            c.movePosition(QTextCursor::NextCharacter);
+            setTextCursor(c);
+            return true;
+        }
+    }
+
+    QChar close;
+    switch (ch.unicode()) {
+    case '(': close = ')'; break;
+    case '[': close = ']'; break;
+    case '{': close = '}'; break;
+    case '"': close = '"'; break;
+    case '\'': close = '\''; break;
+    default: return false;
+    }
+
+    if (c.hasSelection()) {
+        const QString wrapped = ch + c.selectedText() + close;
+        const int start = c.selectionStart();
+        c.insertText(wrapped);
+        c.setPosition(start + 1);
+        c.setPosition(start + wrapped.size() - 1, QTextCursor::KeepAnchor);
+        setTextCursor(c);
+        return true;
+    }
+    // for quotes, avoid auto-pairing right after an identifier char (e.g. don't)
+    if ((ch == '"' || ch == '\'') && c.position() > 0 &&
+        document()->characterAt(c.position() - 1).isLetterOrNumber())
+        return false;
+
+    c.insertText(QString(ch) + QString(close));
+    c.movePosition(QTextCursor::PreviousCharacter);
+    setTextCursor(c);
+    return true;
+}
+
+bool ScriptEditor::handleEnterIndent() {
+    QTextCursor c = textCursor();
+    if (c.hasSelection()) c.removeSelectedText();
+    const QString line = c.block().text();
+    const int col = c.positionInBlock();
+    int i = 0;
+    while (i < col && (line[i] == ' ' || line[i] == '\t')) ++i;
+    const QString indent = line.left(i);
+    const QString before = line.left(col).trimmed();
+    const QString after = line.mid(col).trimmed();
+
+    c.beginEditBlock();
+    if (before.endsWith('{') && after.startsWith('}')) {
+        const QString inner = indent + QStringLiteral("    ");
+        c.insertText(QLatin1Char('\n') + inner + QLatin1Char('\n') + indent);
+        c.movePosition(QTextCursor::Up);
+        c.movePosition(QTextCursor::EndOfBlock);
+    } else if (before.endsWith('{')) {
+        c.insertText(QLatin1Char('\n') + indent + QStringLiteral("    "));
+    } else {
+        c.insertText(QLatin1Char('\n') + indent);
+    }
+    c.endEditBlock();
+    setTextCursor(c);
+    return true;
+}
+
+const QList<HintProvider::LocalSymbol>& ScriptEditor::localSymbols() const {
+    const int rev = document()->revision();
+    if (rev != m_localRev) {
+        m_localSymbols = HintProvider::scanLocalSymbols(toPlainText());
+        m_localRev = rev;
+    }
+    return m_localSymbols;
+}
+
+QString ScriptEditor::wordAtCursor(const QTextCursor& _c) const {
+    const QString line = _c.block().text();
+    const int p = _c.positionInBlock();
+    auto isId = [](QChar ch) { return ch.isLetterOrNumber() || ch == '_' || ch == '$'; };
+    int s = p;
+    while (s > 0 && isId(line[s - 1])) --s;
+    int e = p;
+    while (e < line.size() && isId(line[e])) ++e;
+    return line.mid(s, e - s);
+}
+
+bool ScriptEditor::jumpToSymbol(const QString& _word) {
+    for (const auto& ls : localSymbols()) {
+        if (ls.item.name == _word && ls.line > 0) {
+            const QTextCursor cur = textCursor();
+            const int curLine = cur.blockNumber() + 1;
+            const int curCol = cur.positionInBlock();
+            if (curLine == ls.line && curCol >= ls.col && curCol <= ls.col + ls.item.name.size())
+                return true; // already on the symbol definition
+            m_navStack.append({cur.blockNumber(), curCol});
+            if (m_navStack.size() > 64) m_navStack.removeFirst();
+            QTextBlock b = document()->findBlockByNumber(ls.line - 1);
+            QTextCursor target(b);
+            target.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor,
+                                qMin(ls.col, b.text().size()));
+            setTextCursor(target);
+            centerCursor();
+            return true;
+        }
+    }
+    return false;
 }

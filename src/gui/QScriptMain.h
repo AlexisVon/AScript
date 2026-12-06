@@ -15,6 +15,8 @@ QT_END_NAMESPACE
 
 class QAction;
 class QCloseEvent;
+class QDragEnterEvent;
+class QDropEvent;
 class QShowEvent;
 class LangRefDock;
 class ViewDock;
@@ -31,8 +33,10 @@ class QLabel;
 class QPlainTextEdit;
 class QScriptProject;
 class QScriptSetting;
+class QSpinBox;
 class QTreeWidget;
 class QTreeWidgetItem;
+class SearchPanel;
 class UiTerminal;
 class PerfChart;
 class PerfSampler;
@@ -48,6 +52,7 @@ public:
     void openDir(const QString& _path); // shows the directory tree dock
     void openFileDialog();
     void openDirDialog();
+    void openProjectDialog();
     void openProject(const QString& _axPath); // .ax argument / 打开项目
     void openRecent(const QString& _path); // welcome list: file or folder
     void openAxpView(const QString& _path); // read-only .axp dock (T10)
@@ -59,6 +64,8 @@ protected:
     void closeEvent(QCloseEvent* _e) override;
     void showEvent(QShowEvent* _e) override;
     bool eventFilter(QObject* _obj, QEvent* _ev) override;
+    void dragEnterEvent(QDragEnterEvent* _e) override;
+    void dropEvent(QDropEvent* _e) override;
 
 private:
     void buildMenus();
@@ -69,7 +76,8 @@ private:
     void showFileProps(const QString& _path); // EmbedWidget property popup
     void lockAxpView(const QString& _axpPath, const QString& _key, const QString& _alias); // T11: focus .axp dock on a module
     void openAxpTab(QTreeWidget* _tree, QTreeWidgetItem* _item); // open dump tab (double click / lock)
-    void showAst(); // prtast dump into the output dock
+    void showAst(); // prtast dump into the editor overlay
+    void showBc(); // prtbc disassembly into the editor overlay
     void about();
     void showLangRef();
     void runAx(const QString& _axPath, bool _debug); // .ax config-driven run
@@ -91,6 +99,9 @@ private:
     void resetSkipTrap();
     void openCompilePanel(const QString& _selectedFile, bool _treeFirst); // ax/axc compile dialog
     void formatCurrent(); // engine prtfmt on the current doc
+    void gotoLineDialog(); // Ctrl+G / click status bar row/col
+    void openSearchInFiles(); // Ctrl+Shift+F → output dock search tab
+    void refreshBreakpointList(); // sync BreakpointStore → debug dock breakpoints tab
     void logSys(const QString& _msg); // timestamped system log into the output dock
     void clearAllLogs(); // terminal + system log + session log files (the live one stays)
     void applySettingsFromConfig(); // settingsApplied — refresh fonts + action shortcuts
@@ -104,10 +115,12 @@ private:
     void closeProject(); // leave project mode, keep the folder open
     void closeFolder(); // close the folder too; open tabs stay
     void updateModeUi(); // window title + files dock title + status
+    void updateEditorActions(); // enable/disable editor-scoped actions and pos button
     void updateWindowTitle();
     void updateDockTitle();
     QString modeText() const; // current mode as status-bar text
     void updateStatusBar(); // idle mode text (run state overrides it temporarily)
+    void setStatus(const QString& _msg, const char* _state); // status text + QSS state
     void setStatusMessage(const QString& _msg); // transient status text (errors etc.)
 
     Ui::QScriptMain* ui;
@@ -118,6 +131,9 @@ private:
     EngineObject* m_worker;
     QScriptSetting* m_setting = nullptr;
     QScriptProject* m_axForm = nullptr; // .ax config form (edit on demand)
+    EmbedWidget* m_gotoPanel = nullptr; // embedded goto-line panel
+    QLabel* m_gotoHint = nullptr;
+    QSpinBox* m_gotoSpin = nullptr;
     QHash<QString, QAction*> m_actionById; // shortcut table id → menu action
     QAction* m_runAction;
     QAction* m_runNoDebugAction = nullptr;
@@ -151,12 +167,15 @@ private:
     QTreeWidget* m_debugTree = nullptr; // ent/link module tree
     QTreeWidget* m_threadTree = nullptr; // paused threads, main as the root
     QLabel* m_threadLabel = nullptr; // "N/M 已捕获"
+    QTreeWidget* m_bpTree = nullptr; // breakpoint manager list
+    bool m_bpRefreshing = false; // guard against itemChanged recursion
     EmbedWidget* m_debugBar = nullptr; // floating debug controls (run only)
     int m_debugBarTop = 0; // auto-placed y; a dragged bar no longer matches it
     QToolButton* m_stopBtn = nullptr; // debug bar: stop button
     QToolButton* m_pauseBtn = nullptr; // debug bar: pause/resume toggle
     QToolButton* m_skipTrapBtn = nullptr; // debug bar: skip/enable trap toggle
     QPlainTextEdit* m_sysLog = nullptr; // system log pane (output dock tab)
+    SearchPanel* m_searchPanel = nullptr; // directory / open-files search tab
     QDockWidget* m_perfDock = nullptr; // CPU/memory charts dock
     PerfChart* m_perfCpu = nullptr;
     PerfChart* m_perfMem = nullptr;
@@ -177,6 +196,6 @@ private:
     QString m_startupAx; // current project .ax (empty = none)
     QString m_runningAxp; // .axp currently run (breakpoint binding); cleared on finish
     QMap<QString, QDockWidget*> m_axpDocks; // .axp abs path → open read-only dock
-    QLabel* m_posLabel = nullptr; // status bar cursor position (行/列)
+    QToolButton* m_posBtn = nullptr; // status bar cursor position (clickable → goto line)
 };
 #endif // QSCRIPTMAIN_H

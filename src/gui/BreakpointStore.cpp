@@ -64,18 +64,90 @@ QSet<int> BreakpointStore::lines(const QString& _path) const {
     return m_lines.value(key_of(_path));
 }
 
+QList<BreakpointStore::Entry> BreakpointStore::all() const {
+    QList<Entry> out;
+    for (auto it = m_lines.constBegin(); it != m_lines.constEnd(); ++it) {
+        QList<int> rows = it.value().values();
+        std::sort(rows.begin(), rows.end());
+        for (int row : rows) {
+            Entry e;
+            e.path = it.key();
+            e.line = row;
+            e.enabled = !m_disabled.value(it.key()).contains(row);
+            e.condition = m_conditions.value(it.key()).value(row);
+            e.log = m_logs.value(it.key()).value(row);
+            out.append(std::move(e));
+        }
+    }
+    return out;
+}
+
 bool BreakpointStore::toggle(const QString& _path, int _line) {
     const QString key = key_of(_path);
     if (key.isEmpty() || _line <= 0) return false;
     QSet<int>& rows = m_lines[key];
     const bool on = !rows.contains(_line);
-    if (on)
+    if (on) {
         rows.insert(_line);
-    else
+        m_disabled[key].remove(_line);
+        if (m_disabled[key].isEmpty()) m_disabled.remove(key);
+    } else {
         rows.remove(_line);
+        m_disabled[key].remove(_line);
+        if (m_disabled[key].isEmpty()) m_disabled.remove(key);
+    }
     if (rows.isEmpty()) m_lines.remove(key);
     save();
     return on;
+}
+
+void BreakpointStore::remove(const QString& _path, int _line) {
+    const QString key = key_of(_path);
+    if (key.isEmpty() || _line <= 0) return;
+    if (m_lines.contains(key)) {
+        m_lines[key].remove(_line);
+        if (m_lines[key].isEmpty()) m_lines.remove(key);
+    }
+    if (m_disabled.contains(key)) {
+        m_disabled[key].remove(_line);
+        if (m_disabled[key].isEmpty()) m_disabled.remove(key);
+    }
+    if (m_logs.contains(key)) {
+        m_logs[key].remove(_line);
+        if (m_logs[key].isEmpty()) m_logs.remove(key);
+    }
+    if (m_conditions.contains(key)) {
+        m_conditions[key].remove(_line);
+        if (m_conditions[key].isEmpty()) m_conditions.remove(key);
+    }
+    save();
+}
+
+void BreakpointStore::clearAll() {
+    m_lines.clear();
+    m_disabled.clear();
+    m_logs.clear();
+    m_conditions.clear();
+    save();
+}
+
+bool BreakpointStore::isEnabled(const QString& _path, int _line) const {
+    const QString key = key_of(_path);
+    return m_lines.value(key).contains(_line) && !m_disabled.value(key).contains(_line);
+}
+
+void BreakpointStore::setEnabled(const QString& _path, int _line, bool _on) {
+    const QString key = key_of(_path);
+    if (key.isEmpty() || !m_lines.value(key).contains(_line)) return;
+    if (_on) {
+        if (m_disabled.contains(key)) {
+            m_disabled[key].remove(_line);
+            if (m_disabled[key].isEmpty()) m_disabled.remove(key);
+        }
+    } else {
+        m_disabled[key].insert(_line);
+    }
+    save();
 }
 
 void BreakpointStore::setLog(const QString& _path, int _line, const QString& _log) {
@@ -123,25 +195,31 @@ proto::breakpoint_list BreakpointStore::to_list() const {
     for (auto it = m_lines.constBegin(); it != m_lines.constEnd(); ++it) {
         QList<int> rows = it.value().values();
         std::sort(rows.begin(), rows.end());
-        for (int row : rows)
+        const QSet<int> disabled = m_disabled.value(it.key());
+        for (int row : rows) {
+            if (disabled.contains(row)) continue;
             out.push_back({"file:" + it.key().toStdString(), static_cast<alx::uint_64>(row), true,
                            m_logs.value(it.key()).value(row).toStdString(),
                            m_conditions.value(it.key()).value(row).toStdString()});
+        }
     }
     return out;
 }
 
 BreakpointStore::BreakpointStore() {
-    settings().beginGroup(QStringLiteral("breakpoints"));
-    const QStringList keys = settings().childKeys();
-    for (const QString& key : keys) {
-        const QStringList parts =
-            settings().value(key).toString().split(QLatin1Char(','), AXC_STRING_SPLIT_SKIP_EMPTY_PARTS);
-        QSet<int> rows;
-        for (const QString& p : parts) rows.insert(p.toInt());
-        if (!rows.isEmpty()) m_lines.insert(settings_path(key), rows);
-    }
-    settings().endGroup();
+    auto loadRowSet = [](const char* _group, QMap<QString, QSet<int>>& _dst) {
+        settings().beginGroup(QLatin1String(_group));
+        for (const QString& key : settings().childKeys()) {
+            const QStringList parts =
+                settings().value(key).toString().split(QLatin1Char(','), AXC_STRING_SPLIT_SKIP_EMPTY_PARTS);
+            QSet<int> rows;
+            for (const QString& p : parts) rows.insert(p.toInt());
+            if (!rows.isEmpty()) _dst.insert(settings_path(key), rows);
+        }
+        settings().endGroup();
+    };
+    loadRowSet("breakpoints", m_lines);
+    loadRowSet("breakpointDisabled", m_disabled);
 
     for (const char* group : {"breakpointLogs", "breakpointConditions"}) {
         settings().beginGroup(QLatin1String(group));
@@ -161,16 +239,20 @@ QString BreakpointStore::key_of(const QString& _path) {
 
 void BreakpointStore::save() const {
     QSettings& s = settings();
-    s.remove(QStringLiteral("breakpoints"));
-    s.beginGroup(QStringLiteral("breakpoints"));
-    for (auto it = m_lines.constBegin(); it != m_lines.constEnd(); ++it) {
-        QList<int> rows = it.value().values();
-        std::sort(rows.begin(), rows.end());
-        QStringList parts;
-        for (int row : rows) parts << QString::number(row);
-        s.setValue(settings_key(it.key()), parts.join(QLatin1Char(',')));
-    }
-    s.endGroup();
+    auto saveRowSet = [&s](const char* _group, const QMap<QString, QSet<int>>& _src) {
+        s.remove(QLatin1String(_group));
+        s.beginGroup(QLatin1String(_group));
+        for (auto it = _src.constBegin(); it != _src.constEnd(); ++it) {
+            QList<int> rows = it.value().values();
+            std::sort(rows.begin(), rows.end());
+            QStringList parts;
+            for (int row : rows) parts << QString::number(row);
+            s.setValue(settings_key(it.key()), parts.join(QLatin1Char(',')));
+        }
+        s.endGroup();
+    };
+    saveRowSet("breakpoints", m_lines);
+    saveRowSet("breakpointDisabled", m_disabled);
 
     for (const char* group : {"breakpointLogs", "breakpointConditions"}) {
         const auto& rows =

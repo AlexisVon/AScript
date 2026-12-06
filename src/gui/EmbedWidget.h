@@ -10,6 +10,10 @@ class QHBoxLayout;
 namespace gui {
     QHBoxLayout* titleRow(const QString& _title, QWidget* _parent,
                           const std::function<void()>& _onClose);
+    // promptText — embedded frameless single-line input panel (replaces QInputDialog)
+    void promptText(QWidget* _host, const QString& _title, const QString& _hint,
+                    const QString& _initial, const std::function<void(const QString&)>& _onAccept,
+                    int _selectLen = -1);
 }
 
 // EmbedWidget — frameless child panel embedded in a parent window: draggable,

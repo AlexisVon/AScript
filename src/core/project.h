@@ -26,6 +26,7 @@ namespace core {
             std::string hint; // hint JSON 文件(绝对;空 = 无)
             bool hook = true; // 是否启用调试 hook (默认 true)
             alx::uint_64 hook_freq = 1; // hook 频率 (默认 1)
+            alx::script::compile_target target = alx::script::compile_target::bc; // 产物格式(bc/ast/both)
         };
 
         // parse_ax — parse .ax; main missing/wrong type → false + _err.
@@ -52,14 +53,15 @@ namespace core {
         // _hook wired when non-null (caller-owned); errors → stderr. Returns error code.
         int AXCCORE_API run(const ax_config& _ax, alx::script::hook_fn _hook = nullptr);
 
-        // compile — config-driven compile: engine.compile(main, cmps, embed, hint).
+        // compile — config-driven compile: engine.compile(main, opt).
         // _out empty → <ax名>.axp in the .ax "out" dir when set, else next to the
-        // .ax; _cmps = compress ast+hint (default per ax.md). _debug: -1 keep the
-        // .ax engine value, 0 off, 1 on (position markers). Failure → false + _err
-        // (engine compile errors collected).
+        // .ax; _cmps = compress payload+hint (default per ax.md). _debug: -1 keep the
+        // .ax engine value, 0 off, 1 on (position markers). _target: -1 keep .ax target,
+        // else static_cast<int>(compile_target). Failure → false + _err.
         bool AXCCORE_API compile(const ax_config& _ax, bool _embed, const std::string& _out,
                                  std::string& _err, bool _cmps = true, int _debug = -1,
-                                 const std::vector<std::string>& _extra_paths = {});
+                                 const std::vector<std::string>& _extra_paths = {},
+                                 int _target = -1);
 
         // compile_file — compile one .axc to _out. _project non-null → its engine
         // params and search paths apply (file inside that project); debug always
@@ -67,12 +69,17 @@ namespace core {
         bool AXCCORE_API compile_file(const std::string& _file, const std::string& _out, bool _debug,
                                       bool _embed, const ax_config* _project, std::string& _err,
                                       bool _cmps = true,
-                                      const std::vector<std::string>& _extra_paths = {});
+                                      const std::vector<std::string>& _extra_paths = {},
+                                      alx::script::compile_target _target = alx::script::compile_target::bc);
 
         // ── .axp read-only view (T10) ────────────────────────────────────
         // Raw texts from engine::unpack (E1) — the GUI shows them verbatim.
         struct axp_view {
-            std::string main_text; // main program AST dump
+            std::string main_text; // bc when present, else ast
+            bool has_bc = false;
+            std::string bc_text; // main program bytecode disassembly
+            bool has_ast = false;
+            std::string ast_text; // main program AST dump
             std::vector<std::pair<std::string, std::string>> modules; // module key → dump
             std::string info_text; // metadata as JSON text (pretty-printed)
             bool has_hint = false; // hint key present in the binary

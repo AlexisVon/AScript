@@ -7,14 +7,19 @@
 #include "Settings.h"
 #include "WelcomePage.h"
 
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <QScrollBar>
 #include <QTabBar>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QTimer>
 
 namespace {
     // wrap-aware cursor position — visual row within the wrapped line (RegularParse pattern)
@@ -29,7 +34,15 @@ namespace {
 EditorArea::EditorArea(QWidget* parent)
     : QTabWidget(parent) {
     setTabsClosable(true);
+    setMovable(true);
+    tabBar()->installEventFilter(this);
     connect(this, &QTabWidget::tabCloseRequested, this, [this](int _index) { closeTab(_index); });
+    connect(tabBar(), &QTabBar::tabMoved, this, [this](int _from, int _to) {
+        if (_from >= 0 && _from < m_docs.size() && _to >= 0 && _to < m_docs.size()) {
+            m_docs.move(_from, _to);
+            emit documentsChanged();
+        }
+    });
     // tab switch: refresh the status-bar cursor position + file tree sync
     connect(this, &QTabWidget::currentChanged, this, [this] {
         if (auto* ed = currentEditor()) emit_cursor_pos(this, ed);
@@ -64,7 +77,12 @@ EditorArea::EditorArea(QWidget* parent)
     connect(m_welcome, &WelcomePage::newRequested, this, &EditorArea::newRequested);
     connect(m_welcome, &WelcomePage::openFileRequested, this, &EditorArea::openFileRequested);
     connect(m_welcome, &WelcomePage::openDirRequested, this, &EditorArea::openDirRequested);
+    connect(m_welcome, &WelcomePage::openProjectRequested, this, &EditorArea::openProjectRequested);
     connect(m_welcome, &WelcomePage::recentRequested, this, &EditorArea::recentRequested);
+    m_watcher = new QFileSystemWatcher(this);
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString& _path) {
+        QTimer::singleShot(100, this, [this, _path] { onExternalFileChanged(_path); });
+    });
     updateWelcome();
 }
 
@@ -94,15 +112,26 @@ bool EditorArea::closeTab(int _index) {
     auto& doc = docOf(ed);
     if (doc.dirty) {
         auto ret = QMessageBox::question(
-            this, "未保存", QString("保存 %1 的更改？").arg(doc.path.isEmpty() ? tr("未命名文档") : doc.path));
+            this, "未保存", QString("保存 %1 的更改？").arg(doc.path.isEmpty() ? tr("未命名文档") : doc.path),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
         if (ret == QMessageBox::Cancel) return false;
         if (ret == QMessageBox::Yes) {
             setCurrentIndex(_index);
             if (!saveCurrent()) return false;
         }
     }
+    const QString closedPath = doc.path.isEmpty() ? QString() : QFileInfo(doc.path).absoluteFilePath();
     m_docs.removeAt(_index);
     delete ed;
+    if (!closedPath.isEmpty() && m_watcher) {
+        bool stillOpen = false;
+        for (const auto& d : m_docs)
+            if (!d.path.isEmpty() && QFileInfo(d.path).absoluteFilePath() == closedPath) {
+                stillOpen = true;
+                break;
+            }
+        if (!stillOpen) m_watcher->removePath(closedPath);
+    }
     updateWelcome();
     emit documentsChanged();
     return true;
@@ -137,10 +166,13 @@ ScriptEditor* EditorArea::openFile(const QString& _path) {
     });
     connect(ed, &ScriptEditor::runRequested, this, &EditorArea::runRequested);
     connect(ed, &ScriptEditor::astRequested, this, &EditorArea::astRequested);
+    connect(ed, &ScriptEditor::bcRequested, this, &EditorArea::bcRequested);
     connect(ed, &ScriptEditor::formatRequested, this, &EditorArea::formatRequested);
     connect(ed, &ScriptEditor::breakpointToggled, this,
             [this, ed](int _row) { emit breakpointToggled(docOf(ed).path, _row); });
+    connect(ed, &ScriptEditor::reloadRequested, this, [this, ed] { reloadDoc(ed); });
     connect(ed, &QPlainTextEdit::cursorPositionChanged, this, [this, ed] { emit_cursor_pos(this, ed); });
+    watchPath(_path);
     setCurrentWidget(ed);
     updateWelcome();
     emit documentsChanged();
@@ -160,9 +192,11 @@ ScriptEditor* EditorArea::newDocument() {
     });
     connect(ed, &ScriptEditor::runRequested, this, &EditorArea::runRequested);
     connect(ed, &ScriptEditor::astRequested, this, &EditorArea::astRequested);
+    connect(ed, &ScriptEditor::bcRequested, this, &EditorArea::bcRequested);
     connect(ed, &ScriptEditor::formatRequested, this, &EditorArea::formatRequested);
     connect(ed, &ScriptEditor::breakpointToggled, this,
             [this, ed](int _row) { emit breakpointToggled(docOf(ed).path, _row); });
+    connect(ed, &ScriptEditor::reloadRequested, this, [this, ed] { reloadDoc(ed); });
     connect(ed, &QPlainTextEdit::cursorPositionChanged, this, [this, ed] { emit_cursor_pos(this, ed); });
     setCurrentWidget(ed);
     updateWelcome();
@@ -188,9 +222,11 @@ void EditorArea::openReadonly(const QString& _title, const QString& _text, ViewK
     view->setReadOnly(true);
     view->setLineWrapMode(QPlainTextEdit::NoWrap);
     view->setFont(QFont(Settings::editorFont(), Settings::editorFontSize())); // global editor font
-    // content-type highlighter: AST dump / JSON / plain text
+    // content-type highlighter: AST dump / bytecode disassembly / JSON / plain text
     if (_kind == Ast)
         new AsAstHighlighter(view->document());
+    else if (_kind == Bc)
+        new AsBcHighlighter(view->document());
     else if (_kind == Json)
         new AsJsonHighlighter(view->document());
     Doc doc;
@@ -235,22 +271,47 @@ bool EditorArea::saveCurrent() {
     ScriptEditor* ed = currentEditor();
     if (!ed) return false;
     auto& doc = docOf(ed);
-    if (doc.path.isEmpty()) {
-        QString path = QFileDialog::getSaveFileName(this, "保存脚本", QString(), "*.axc");
-        if (path.isEmpty()) return false;
-        doc.path = path;
-        ed->setFilePath(path);
+    if (doc.path.isEmpty()) return saveAsCurrent();
+    return writeDoc(doc, ed);
+}
+
+bool EditorArea::saveAsCurrent() {
+    ScriptEditor* ed = currentEditor();
+    if (!ed) return false;
+    auto& doc = docOf(ed);
+    const QString path = QFileDialog::getSaveFileName(
+        this, "另存为", doc.path, QStringLiteral("AScript (*.axc *.ax *.json *.txt *.md);;所有文件 (*)"));
+    if (path.isEmpty()) return false;
+    doc.path = path;
+    ed->setFilePath(path);
+    return writeDoc(doc, ed);
+}
+
+bool EditorArea::saveAll() {
+    const int prev = currentIndex();
+    bool ok = true;
+    for (int i = 0; i < m_docs.size(); ++i) {
+        if (!m_docs[i].dirty) continue;
+        auto* ed = qobject_cast<ScriptEditor*>(m_docs[i].editor);
+        if (!ed) continue;
+        if (m_docs[i].path.isEmpty()) {
+            setCurrentIndex(i);
+            if (!saveAsCurrent()) {
+                ok = false;
+                break;
+            }
+        } else if (!writeDoc(m_docs[i], ed)) {
+            ok = false;
+            break;
+        }
     }
-    QFile f(doc.path);
-    if (!f.open(QIODevice::WriteOnly)) {
-        QMessageBox::warning(this, "保存失败", "无法写入 " + doc.path);
-        return false;
-    }
-    f.write(ed->toPlainText().toUtf8());
-    doc.dirty = false;
-    setTabIcon(indexOf(ed), gui::icons::fileIcon(QFileInfo(doc.path).suffix()));
-    updateTab(ed);
-    return true;
+    if (prev >= 0 && prev < count()) setCurrentIndex(prev);
+    return ok;
+}
+
+bool EditorArea::closeCurrent() {
+    const int idx = currentIndex();
+    return idx >= 0 ? closeTab(idx) : false;
 }
 
 void EditorArea::setHintProvider(HintProvider* _provider) {
@@ -288,6 +349,84 @@ EditorArea::Doc& EditorArea::docOf(QPlainTextEdit* _editor) {
     return s_fallback;
 }
 
+bool EditorArea::writeDoc(Doc& _doc, ScriptEditor* _ed) {
+    const QString suffix = QFileInfo(_doc.path).suffix().toLower();
+    if (Settings::formatOnSave() && (suffix.isEmpty() || suffix == QLatin1String("axc")))
+        _ed->formatSource();
+    const QString abs = QFileInfo(_doc.path).absoluteFilePath();
+    if (m_watcher && !abs.isEmpty()) m_watcher->removePath(abs);
+    QFile f(_doc.path);
+    if (!f.open(QIODevice::WriteOnly)) {
+        if (!abs.isEmpty()) watchPath(abs);
+        QMessageBox::warning(this, "保存失败", "无法写入 " + _doc.path);
+        return false;
+    }
+    f.write(_ed->toPlainText().toUtf8());
+    f.close();
+    _doc.dirty = false;
+    _ed->hideExternalChangeBanner();
+    setTabIcon(indexOf(_ed), gui::icons::fileIcon(QFileInfo(_doc.path).suffix()));
+    updateTab(_ed);
+    if (!abs.isEmpty())
+        QTimer::singleShot(150, this, [this, abs] { watchPath(abs); });
+    return true;
+}
+
+void EditorArea::reloadDoc(ScriptEditor* _ed) {
+    if (!_ed) return;
+    auto& doc = docOf(_ed);
+    if (doc.path.isEmpty()) return;
+    QFile f(doc.path);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QString text = QString::fromUtf8(f.readAll());
+    const QTextCursor prev = _ed->textCursor();
+    const int prevBlock = prev.blockNumber();
+    const int prevCol = prev.positionInBlock();
+    const int vscroll = _ed->verticalScrollBar()->value();
+
+    const bool blocked = _ed->blockSignals(true);
+    _ed->setPlainText(text);
+    _ed->blockSignals(blocked);
+    doc.dirty = false;
+    _ed->hideExternalChangeBanner();
+    updateTab(_ed);
+
+    QTextBlock target = _ed->document()->findBlockByNumber(qMin(prevBlock, qMax(0, _ed->blockCount() - 1)));
+    QTextCursor restored(target);
+    restored.movePosition(QTextCursor::NextCharacter, QTextCursor::MoveAnchor,
+                          qMin(prevCol, target.text().size()));
+    _ed->setTextCursor(restored);
+    _ed->verticalScrollBar()->setValue(vscroll);
+}
+
+void EditorArea::watchPath(const QString& _path) {
+    if (!m_watcher || _path.isEmpty()) return;
+    const QString abs = QFileInfo(_path).absoluteFilePath();
+    if (QFileInfo::exists(abs) && !m_watcher->files().contains(abs))
+        m_watcher->addPath(abs);
+}
+
+void EditorArea::onExternalFileChanged(const QString& _path) {
+    const QString abs = QFileInfo(_path).absoluteFilePath();
+    if (!QFileInfo::exists(abs)) return;
+    watchPath(abs); // re-add after atomic save (delete + rename)
+    for (auto& d : m_docs) {
+        if (d.path.isEmpty() || QFileInfo(d.path).absoluteFilePath() != abs) continue;
+        auto* ed = qobject_cast<ScriptEditor*>(d.editor);
+        if (!ed) continue;
+        QFile f(abs);
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QString diskText = QString::fromUtf8(f.readAll());
+        if (diskText == ed->toPlainText()) continue;
+        if (d.dirty) {
+            ed->showExternalChangeBanner();
+        } else {
+            reloadDoc(ed);
+            emit fileReloaded(abs);
+        }
+    }
+}
+
 void EditorArea::updateTab(QPlainTextEdit* _editor) {
     auto& doc = docOf(_editor);
     int idx = indexOf(_editor);
@@ -314,4 +453,18 @@ void EditorArea::updateWelcome() {
 void EditorArea::resizeEvent(QResizeEvent* _ev) {
     QTabWidget::resizeEvent(_ev);
     if (m_welcome) m_welcome->setGeometry(rect());
+}
+
+bool EditorArea::eventFilter(QObject* _obj, QEvent* _ev) {
+    if (_obj == tabBar() && _ev->type() == QEvent::MouseButtonRelease) {
+        auto* me = static_cast<QMouseEvent*>(_ev);
+        if (me->button() == Qt::MiddleButton) {
+            const int idx = tabBar()->tabAt(me->pos());
+            if (idx >= 0) {
+                closeTab(idx);
+                return true;
+            }
+        }
+    }
+    return QTabWidget::eventFilter(_obj, _ev);
 }

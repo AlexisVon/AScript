@@ -50,6 +50,7 @@ namespace core {
         if (_m.contain("max_vecfill")) cfg.max_vecfill = _m.value("max_vecfill").to<alx::uint_64>();
         if (_m.contain("parse_depth")) cfg.parse_depth = _m.value("parse_depth").to<alx::uint_64>();
         if (_m.contain("debug_enable")) cfg.debug_enable = _m.value("debug_enable").to<bool>();
+        if (_m.contain("opt_enable")) cfg.opt_enable = _m.value("opt_enable").to<bool>();
         return cfg;
     }
 

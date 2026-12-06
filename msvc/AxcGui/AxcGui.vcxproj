@@ -24,6 +24,7 @@
     <ClCompile Include="..\..\src\gui\CompletionPopup.cpp" />
     <ClCompile Include="..\..\src\gui\HintProvider.cpp" />
     <ClCompile Include="..\..\src\gui\FileTreeDock.cpp" />
+    <ClCompile Include="..\..\src\gui\SearchPanel.cpp" />
     <ClCompile Include="..\..\src\gui\PropsPanel.cpp" />
     <ClCompile Include="..\..\src\gui\EmbedWidget.cpp" />
     <ClCompile Include="..\..\src\gui\UiTerminal.cpp" />
@@ -60,6 +61,7 @@
     <QtMoc Include="..\..\src\gui\AsHighlighter.h" />
     <QtMoc Include="..\..\src\gui\CompletionPopup.h" />
     <QtMoc Include="..\..\src\gui\FileTreeDock.h" />
+    <QtMoc Include="..\..\src\gui\SearchPanel.h" />
     <QtMoc Include="..\..\src\gui\PropsPanel.h" />
     <QtMoc Include="..\..\src\gui\EmbedWidget.h" />
     <QtMoc Include="..\..\src\gui\UiTerminal.h" />
