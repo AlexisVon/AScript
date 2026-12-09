@@ -15,7 +15,8 @@ struct CompletionItemData {
                 Literal,
                 Variable,
                 Link,
-                Import };
+                Import,
+                Enum };
     QString name; // "$io_print" / "var" / "x"
     QString sig; // inline signature, dimmed: "(msg, ...)" / "= 3.14159"
     QString desc; // one-line description (second row)

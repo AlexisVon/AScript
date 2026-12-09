@@ -32,6 +32,7 @@ public:
 
 signals:
     void settingsApplied(); // saved — QScriptMain refreshes editors/menus/terminal
+    void clearLogsRequested();
 
 protected:
     void showEvent(QShowEvent* _ev) override; // modal: block the parent
@@ -80,6 +81,7 @@ private:
     QSpinBox* m_runMem = nullptr;
     QCheckBox* m_debugOn = nullptr;
     QCheckBox* m_mtDebug = nullptr;
+    QSpinBox* m_viewLimit = nullptr;
     QSpinBox* m_logKeep = nullptr;
     QCheckBox* m_frameMsOn = nullptr;
     QSpinBox* m_frameMs = nullptr;

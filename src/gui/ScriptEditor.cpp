@@ -13,6 +13,7 @@
 #include <QClipboard>
 #include <QColor>
 #include <QContextMenuEvent>
+#include <QFocusEvent>
 #include <QFont>
 #include <QFrame>
 #include <QGuiApplication>
@@ -27,6 +28,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QScrollBar>
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
@@ -38,6 +40,13 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+
+namespace {
+    struct BpBlockData : QTextBlockUserData {
+        int origRow = 0;
+        explicit BpBlockData(int _r) : origRow(_r) {}
+    };
+} // namespace
 
 // LineNumberArea — gutter painted alongside the editor viewport
 class LineNumberArea : public QWidget {
@@ -84,6 +93,7 @@ ScriptEditor::ScriptEditor(QWidget* parent)
         // digit count changed: margins AND gutter width must follow, else the
         // gutter falls behind and overlaps the text
         updateGutter();
+        syncBreakpointsFromBlocks();
     });
     connect(this, &QPlainTextEdit::updateRequest, this,
             [this](const QRect& _rect, int _dy) {
@@ -130,11 +140,23 @@ ScriptEditor::ScriptEditor(QWidget* parent)
     // in maybeShowCompletion, Esc suppresses the popup for the next keystroke
     buildStaticItems();
     m_popup = new CompletionPopup(this);
+    m_sigPopup = new QLabel(this);
+    m_sigPopup->setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint);
+    m_sigPopup->setFocusPolicy(Qt::NoFocus);
+    m_sigPopup->setTextFormat(Qt::RichText);
+    m_sigPopup->setWordWrap(true);
+    m_sigPopup->setMaximumWidth(560);
+    m_sigPopup->setStyleSheet(QStringLiteral(
+        "QLabel { background: #282828; border: 1px solid #504945; padding: 6px 8px; }"));
+    m_sigPopup->hide();
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &ScriptEditor::hideSignatureHelp);
     m_completeTimer.setSingleShot(true);
     m_completeTimer.setInterval(Settings::completionDelay());
     connect(&m_completeTimer, &QTimer::timeout, this, &ScriptEditor::maybeShowCompletion);
     connect(this, &QPlainTextEdit::textChanged, this, [this] {
         if (m_findBar && m_findBar->isVisible()) updateFindMatches(false);
+        m_sigSuppressed = false;
+        updateSignatureHelp();
         if (m_suppress) {
             m_suppress = false;
             return;
@@ -144,6 +166,7 @@ ScriptEditor::ScriptEditor(QWidget* parent)
     });
     connect(m_popup, &CompletionPopup::insertRequested, this, [this] { insertCompletion(false); }); // click → name
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        updateSignatureHelp();
         // leave the call-snippet once the cursor moves off the inserted call
         if (m_snippetIdx < 0) return;
         const int pos = textCursor().position();
@@ -200,6 +223,20 @@ ScriptEditor::ScriptEditor(QWidget* parent)
             }
         }
         if (word != m_hoveredWord || m_hoveredWord.isEmpty()) return;
+
+        const QFont ef(Settings::editorFont(), Settings::hoverFontSize());
+        const int sz = ef.pointSize() > 0 ? ef.pointSize() : 11;
+        const QString ff = ef.family();
+
+        if (const doc::Entry* docEntry = resolveDocEntry(chainText, word)) {
+            const QString html = doc::hoverHtml({docEntry}, ff, sz);
+            if (!html.isEmpty()) {
+                QToolTip::setFont(ef);
+                QToolTip::showText(QCursor::pos(), html, this);
+                return;
+            }
+        }
+
         QList<CompletionItemData> matches;
         if (!chainText.isEmpty() && m_hints) {
             for (const auto& cand : m_hints->complete(toPlainText(), m_filePath, chainText, word))
@@ -209,13 +246,10 @@ ScriptEditor::ScriptEditor(QWidget* parent)
         }
         if (matches.isEmpty()) return;
 
-        const QFont ef(Settings::editorFont(), Settings::hoverFontSize());
-        const int sz = ef.pointSize() > 0 ? ef.pointSize() : 11;
-        const QString ff = ef.family();
         const QString fs = QString::number(sz) + "pt";
         const QString fsDim = QString::number(qMax(sz - 1, 8)) + "pt";
 
-        static const char* kindLabels[] = {"extend", "define", "keyword", "builtin", "literal", "variable", "link", "import"};
+        static const char* kindLabels[] = {"extend", "define", "keyword", "builtin", "literal", "variable", "link", "import", "enum"};
         struct KindGroup {
             const char* label;
             QList<const CompletionItemData*> items;
@@ -293,8 +327,13 @@ int ScriptEditor::lineNumberAreaWidth() const {
 }
 
 void ScriptEditor::setBreakpoints(const QMap<int, BreakpointKind>& _rows) {
-    if (m_breakpoints == _rows) return;
     m_breakpoints = _rows;
+    attachBreakpointBlocks();
+    if (lineNumberArea) lineNumberArea->update();
+}
+
+void ScriptEditor::reattachBreakpoints() {
+    attachBreakpointBlocks();
     if (lineNumberArea) lineNumberArea->update();
 }
 
@@ -685,11 +724,14 @@ void ScriptEditor::formatSource() {
     const int prevCol = prev.positionInBlock();
     const int vscroll = verticalScrollBar()->value();
 
+    m_syncingBreakpoints = true;
     QTextCursor c = textCursor();
     c.beginEditBlock();
     c.select(QTextCursor::Document);
     c.insertText(QString::fromStdString(fmt)); // undoable, marks dirty via textChanged
     c.endEditBlock();
+    attachBreakpointBlocks();
+    m_syncingBreakpoints = false;
 
     QTextBlock target = document()->findBlockByNumber(qMin(prevBlock, blockCount() - 1));
     QTextCursor restored(target);
@@ -839,6 +881,36 @@ void ScriptEditor::maybeShowCompletion() {
     const QTextCursor c = textCursor();
     const QString line = c.block().text();
     const int pos = c.positionInBlock();
+
+    // L3: string-argument enum completion inside a function call
+    const doc::CallContext callCtx = doc::analyzeCallContext(textBeforeCursorWindow(c));
+    if (callCtx.valid && callCtx.inString) {
+        if (const doc::Entry* entry = resolveDocEntry(callCtx.chain, callCtx.funcName)) {
+            const QList<doc::EnumOption> opts =
+                doc::enumOptionsFor(*entry, callCtx.argIndex, callCtx.stringPrefix);
+            if (!opts.isEmpty()) {
+                QList<CompletionItemData> cands;
+                for (const doc::EnumOption& opt : opts) {
+                    CompletionItemData d;
+                    d.name = opt.value;
+                    d.desc = Settings::completionShowDesc() ? doc::shortDesc(opt.desc) : QString();
+                    d.kind = CompletionItemData::Enum;
+                    d.source = QStringLiteral("enum");
+                    d.call = false;
+                    cands.append(d);
+                }
+                const int listLimit = Settings::completionListLimit();
+                if (listLimit > 0 && cands.size() > listLimit) cands = cands.mid(0, listLimit);
+                hideHoverTooltip();
+                m_popup->showAt(viewport()->mapToGlobal(cursorRect().bottomLeft()) + QPoint(0, 4), cands,
+                                Settings::completionWindowItems());
+                return;
+            }
+        }
+        hideCompletion();
+        return;
+    }
+
     auto isId = [](QChar _ch) { return _ch.isLetterOrNumber() || _ch == '_' || _ch == '$'; };
     int start = pos;
     while (start > 0 && isId(line[start - 1])) --start;
@@ -922,6 +994,16 @@ void ScriptEditor::insertCompletion(bool _asCall) {
     if (!m_popup->isVisible()) return;
     const CompletionItemData d = m_popup->currentData();
     QTextCursor c = textCursor();
+    if (d.kind == CompletionItemData::Enum) {
+        const doc::CallContext callCtx = doc::analyzeCallContext(textBeforeCursorWindow(c));
+        const int prefixLen = callCtx.valid && callCtx.inString ? callCtx.stringPrefix.size() : 0;
+        const int endPos = c.position();
+        c.setPosition(qMax(0, endPos - prefixLen));
+        c.setPosition(endPos, QTextCursor::KeepAnchor);
+        hideCompletion();
+        c.insertText(d.name);
+        return;
+    }
     const QString line = c.block().text();
     const int pos = c.positionInBlock();
     auto isId = [](QChar _ch) { return _ch.isLetterOrNumber() || _ch == '_' || _ch == '$'; };
@@ -979,12 +1061,6 @@ void ScriptEditor::insertCompletion(bool _asCall) {
 }
 
 void ScriptEditor::buildStaticItems() {
-    auto clean = [](const std::string& _s) {
-        QString s = QString::fromStdString(_s).trimmed();
-        s.replace('\n', ' ').replace('\r', ' ');
-        if (s.size() > 80) s = s.left(77) + "...";
-        return s;
-    };
     // keyword / literal / builtin words — engine builtin doc from core::document()
     // (keywords.json), same lists as AsHighlighter (lang.md §2.1-2.2)
     const alx::json_object& doc = core::document();
@@ -1017,53 +1093,30 @@ void ScriptEditor::buildStaticItems() {
     addWordList("literals", CompletionItemData::Literal);
     addWordList("builtins", CompletionItemData::Builtin);
 
-    // extend functions + define constants — exact list from core::document()
-    // (doc keys are bare "math_PI" — the displayed name adds the $ namespace)
-    if (doc.contain("functions")) {
-        const auto& funcs = doc.value("functions").to<alx::json_object>();
-        for (auto it = funcs.begin(); it != funcs.end(); ++it) {
-            const QString name = "$" + QString::fromStdString(it.key());
-            const auto& ovs = it.value().to<alx::json_array>();
-            if (ovs.empty()) { // no overloads: bare name, Enter inserts "()"
-                m_staticItems.append({name, "()", QString(), CompletionItemData::Extend, {}, QStringLiteral("base")});
-                continue;
-            }
-            for (const alx::json_value* ov : ovs) { // one candidate row per overload
-                const auto& o = ov->to<alx::json_object>();
-                QStringList sigParams, params;
-                if (o.contain("param"))
-                    for (const alx::json_value* p : o.value("param").to<alx::json_array>()) {
-                        const auto& po = p->to<alx::json_object>();
-                        QString key = QString::fromStdString(po.value("key").to<std::string>());
-                        QString type = po.contain("type")
-                                           ? QString::fromStdString(po.value("type").to<std::string>())
-                                           : QString();
-                        QString part = key.endsWith("...")
-                                           ? key
-                                           : key + (type.isEmpty() ? QString() : ": " + type);
-                        if (po.contain("optional") && po.value("optional").to<bool>()) part = "[" + part + "]";
-                        sigParams.append(part);
-                        params.append(key.endsWith("...") ? key.left(key.size() - 3) : key);
-                    }
-                QString sig = "(" + sigParams.join(", ") + ")";
-                if (o.contain("ret"))
-                    sig += " → " + QString::fromStdString(
-                                       o.value("ret").to<alx::json_object>().value("type").to<std::string>());
-                const QString desc = o.contain("desc") ? clean(o.value("desc").to<std::string>()) : QString();
-                m_staticItems.append({name, sig, desc, CompletionItemData::Extend, params, QStringLiteral("base")});
-            }
+    // extend functions + define constants — parsed via unified DocModel
+    m_baseDoc = doc::Document{};
+    m_baseDoc.source = QStringLiteral("base");
+    m_baseIndex.clear();
+    const QByteArray bytes = QByteArray::fromStdString(alx::json_doc::to_string(doc));
+    doc::parseDocumentBytes(bytes, QStringLiteral("$"), m_baseDoc);
+    for (int i = 0; i < m_baseDoc.entries.size(); ++i) {
+        const doc::Entry& e = m_baseDoc.entries[i];
+        const QString name = e.displayName();
+        m_baseIndex.insert(name.toLower(), i);
+        if (!e.call) {
+            const QString sig = e.value.isEmpty() ? QString() : QStringLiteral("= ") + e.value;
+            m_staticItems.append({name, sig, doc::shortDesc(e.desc), CompletionItemData::Define, {}, QStringLiteral("base"), false});
+            continue;
         }
-    }
-    if (doc.contain("defines")) {
-        const auto& defs = doc.value("defines").to<alx::json_object>();
-        for (auto it = defs.begin(); it != defs.end(); ++it) {
-            const QString name = "$" + QString::fromStdString(it.key());
-            const auto& d = it.value().to<alx::json_object>();
-            QString sig = d.contain("value")
-                              ? "= " + QString::fromStdString(alx::json_doc::to_string(d.value("value"), true))
-                              : QString();
-            QString desc = d.contain("desc") ? clean(d.value("desc").to<std::string>()) : QString();
-            m_staticItems.append({name, sig, desc, CompletionItemData::Define, {}, QStringLiteral("base")});
+        if (e.overloads.isEmpty()) {
+            m_staticItems.append({name, QStringLiteral("()"), QString(), CompletionItemData::Extend, {}, QStringLiteral("base"), true});
+            continue;
+        }
+        for (const doc::Overload& ov : e.overloads) {
+            QStringList params;
+            for (const doc::Param& p : ov.params) params.append(p.placeholder());
+            m_staticItems.append({name, doc::overloadParamsSig(ov, false), doc::shortDesc(ov.desc),
+                                  CompletionItemData::Extend, params, QStringLiteral("base"), true});
         }
     }
 }
@@ -1102,10 +1155,16 @@ void ScriptEditor::keyPressEvent(QKeyEvent* _ev) {
         default: break;
         }
     }
+    if (m_sigPopup && m_sigPopup->isVisible() && _ev->key() == Qt::Key_Escape) {
+        hideSignatureHelp();
+        m_sigSuppressed = true;
+        return;
+    }
     // line ops — table-driven; line.cut/copy/paste default to the same keys as
     // edit.* with VSCode semantics: line op when nothing is selected, plain
     // edit otherwise
-    const QKeySequence seq(int(_ev->modifiers()) | _ev->key());
+    const int seqKey = _ev->key() == Qt::Key_Enter ? Qt::Key_Return : _ev->key();
+    const QKeySequence seq(int(_ev->modifiers() & ~Qt::KeypadModifier) | seqKey);
     if (Settings::shortcut("line.cut") == seq) {
         if (textCursor().hasSelection()) cut(); // plain cut over the selection
         else cutLine();
@@ -1129,6 +1188,14 @@ void ScriptEditor::keyPressEvent(QKeyEvent* _ev) {
         return;
     }
     if (!m_astMode && !isReadOnly()) {
+        if (Settings::shortcut("line.insertBelow") == seq) {
+            insertLineBelow();
+            return;
+        }
+        if (Settings::shortcut("line.insertAbove") == seq) {
+            insertLineAbove();
+            return;
+        }
         if ((_ev->key() == Qt::Key_Return || _ev->key() == Qt::Key_Enter) &&
             (_ev->modifiers() == Qt::NoModifier || _ev->modifiers() == Qt::KeypadModifier)) {
             if (handleEnterIndent()) return;
@@ -1168,9 +1235,21 @@ void ScriptEditor::pasteLine() {
         c.insertText(clip);
         return;
     }
+    QTextBlock curBlock = c.block();
+    int movedRow = 0;
+    if (auto* d = static_cast<BpBlockData*>(curBlock.userData())) {
+        movedRow = d->origRow;
+        m_syncingBreakpoints = true;
+        curBlock.setUserData(nullptr);
+    }
     c.movePosition(QTextCursor::StartOfBlock);
     const int pos = c.position();
     c.insertText(clip);
+    if (movedRow > 0) {
+        c.block().setUserData(new BpBlockData(movedRow));
+        m_syncingBreakpoints = false;
+        syncBreakpointsFromBlocks();
+    }
     QTextCursor cur(document());
     cur.setPosition(pos); // cursor → first line of the pasted block
     setTextCursor(cur);
@@ -1225,7 +1304,30 @@ void ScriptEditor::moveLines(int _dir) {
         selEndRow = e.blockNumber();
         selEndCol = e.positionInBlock();
     }
+    // capture breakpoint anchors inside [rangeStart..rangeEnd] before replacing text
+    const int startNum = rangeStart.blockNumber();
+    const int endNum = rangeEnd.blockNumber();
+    const int peerNum = peer.blockNumber();
+    QMap<int, int> remappedAnchors; // new blockNumber -> origRow
+    for (int bn = startNum; bn <= endNum; ++bn) {
+        const QTextBlock blk = document()->findBlockByNumber(bn);
+        if (auto* d = static_cast<BpBlockData*>(blk.userData())) {
+            const int dest = (bn == peerNum) ? (_dir < 0 ? endNum : startNum) : (bn + _dir);
+            remappedAnchors.insert(dest, d->origRow);
+        }
+    }
+    m_syncingBreakpoints = true;
     range.insertText(newText);
+    for (int bn = startNum; bn <= endNum; ++bn) {
+        QTextBlock blk = document()->findBlockByNumber(bn);
+        if (!blk.isValid()) continue;
+        if (remappedAnchors.contains(bn))
+            blk.setUserData(new BpBlockData(remappedAnchors.value(bn)));
+        else if (blk.userData())
+            blk.setUserData(nullptr);
+    }
+    m_syncingBreakpoints = false;
+    syncBreakpointsFromBlocks();
     // restore the cursor/selection after the layout settled (singleShot 0) —
     // setting it right after insertText gets overridden by pending updates
     QTimer::singleShot(0, this,
@@ -1248,6 +1350,95 @@ void ScriptEditor::moveLines(int _dir) {
                            setTextCursor(cur);
                            ensureCursorVisible();
                        });
+}
+
+void ScriptEditor::insertLineBelow() {
+    QTextCursor c = textCursor();
+    const QString line = c.block().text();
+    int i = 0;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+    QString indent = line.left(i);
+    if (line.trimmed().endsWith('{')) indent += QStringLiteral("    ");
+
+    c.beginEditBlock();
+    c.movePosition(QTextCursor::EndOfBlock);
+    c.insertText(QLatin1Char('\n') + indent);
+    c.endEditBlock();
+    setTextCursor(c);
+    ensureCursorVisible();
+}
+
+void ScriptEditor::insertLineAbove() {
+    QTextCursor c = textCursor();
+    QTextBlock curBlock = c.block();
+    const QString line = curBlock.text();
+    int i = 0;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+    const QString indent = line.left(i);
+
+    int movedRow = 0;
+    if (auto* d = static_cast<BpBlockData*>(curBlock.userData())) {
+        movedRow = d->origRow;
+        m_syncingBreakpoints = true;
+        curBlock.setUserData(nullptr);
+    }
+
+    c.beginEditBlock();
+    c.movePosition(QTextCursor::StartOfBlock);
+    c.insertText(indent + QLatin1Char('\n'));
+    c.endEditBlock();
+
+    if (movedRow > 0) {
+        c.block().setUserData(new BpBlockData(movedRow));
+        m_syncingBreakpoints = false;
+        syncBreakpointsFromBlocks();
+    }
+
+    c.movePosition(QTextCursor::Up);
+    c.movePosition(QTextCursor::EndOfBlock);
+    setTextCursor(c);
+    ensureCursorVisible();
+}
+
+void ScriptEditor::attachBreakpointBlocks() {
+    for (QTextBlock b = document()->begin(); b.isValid(); b = b.next()) {
+        const int row = b.blockNumber() + 1;
+        if (m_breakpoints.contains(row)) {
+            if (auto* d = static_cast<BpBlockData*>(b.userData())) d->origRow = row;
+            else b.setUserData(new BpBlockData(row));
+        } else if (b.userData()) {
+            b.setUserData(nullptr);
+        }
+    }
+}
+
+void ScriptEditor::syncBreakpointsFromBlocks() {
+    if (m_syncingBreakpoints || m_breakpoints.isEmpty()) return;
+    QMap<int, int> oldToNew;
+    for (QTextBlock b = document()->begin(); b.isValid(); b = b.next()) {
+        if (auto* d = static_cast<BpBlockData*>(b.userData()))
+            if (!oldToNew.contains(d->origRow)) oldToNew.insert(d->origRow, b.blockNumber() + 1);
+    }
+    bool unchanged = oldToNew.size() == m_breakpoints.size();
+    if (unchanged) {
+        for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
+            if (oldToNew.value(it.key(), -1) != it.key()) {
+                unchanged = false;
+                break;
+            }
+        }
+    }
+    if (unchanged) return;
+
+    QMap<int, BreakpointKind> next;
+    for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
+        const auto m = oldToNew.constFind(it.key());
+        if (m != oldToNew.constEnd()) next.insert(m.value(), it.value());
+    }
+    m_breakpoints = next;
+    attachBreakpointBlocks();
+    if (lineNumberArea) lineNumberArea->update();
+    emit breakpointsRelocated(oldToNew);
 }
 
 void ScriptEditor::mousePressEvent(QMouseEvent* _ev) {
@@ -1294,6 +1485,12 @@ void ScriptEditor::leaveEvent(QEvent* _ev) {
     hideHoverTooltip();
 }
 
+void ScriptEditor::focusOutEvent(QFocusEvent* _ev) {
+    QPlainTextEdit::focusOutEvent(_ev);
+    hideCompletion();
+    hideSignatureHelp();
+}
+
 void ScriptEditor::hideHoverTooltip() {
     m_hoverTimer.stop();
     m_hoveredWord.clear();
@@ -1312,6 +1509,71 @@ QList<CompletionItemData> ScriptEditor::collectMatches(const QString& _word) con
             }
     }
     return result;
+}
+
+const doc::Entry* ScriptEditor::resolveDocEntry(const QString& _chain, const QString& _name) const {
+    if (_name.isEmpty()) return nullptr;
+    if (!_chain.isEmpty()) {
+        if (!m_hints) return nullptr;
+        return m_hints->resolveEntry(toPlainText(), m_filePath, _chain, _name);
+    }
+    if (_name.startsWith(QLatin1Char('$'))) {
+        const auto it = m_baseIndex.constFind(_name.toLower());
+        if (it != m_baseIndex.constEnd()) return &m_baseDoc.entries[it.value()];
+    }
+    return nullptr;
+}
+
+QString ScriptEditor::textBeforeCursorWindow(const QTextCursor& _c, int _maxChars) const {
+    const int pos = _c.position();
+    const int from = qMax(0, pos - _maxChars);
+    QTextCursor span(document());
+    span.setPosition(from);
+    span.setPosition(pos, QTextCursor::KeepAnchor);
+    return span.selectedText().replace(QChar(0x2029), QLatin1Char('\n'));
+}
+
+void ScriptEditor::updateSignatureHelp() {
+    if (!m_sigPopup || m_astMode || isReadOnly() || !Settings::completionEnabled() || !hasFocus()) {
+        hideSignatureHelp();
+        return;
+    }
+    const doc::CallContext ctx = doc::analyzeCallContext(textBeforeCursorWindow(textCursor()));
+    if (!ctx.valid) {
+        m_sigSuppressed = false;
+        hideSignatureHelp();
+        return;
+    }
+    if (m_sigSuppressed) return;
+    const doc::Entry* entry = resolveDocEntry(ctx.chain, ctx.funcName);
+    if (!entry || !entry->call) {
+        hideSignatureHelp();
+        return;
+    }
+    const QString html = doc::signatureHelpHtml(*entry, ctx.argIndex,
+                                                Settings::editorFont(), Settings::hoverFontSize());
+    if (html.isEmpty()) {
+        hideSignatureHelp();
+        return;
+    }
+    m_sigPopup->setText(html);
+    m_sigPopup->adjustSize();
+    const QRect cr = cursorRect();
+    const QPoint topGlobal = viewport()->mapToGlobal(cr.topLeft());
+    const QPoint botGlobal = viewport()->mapToGlobal(cr.bottomLeft());
+    QScreen* scr = AXC_GUI_APPLICATION_SCREEN_AT(topGlobal);
+    const QRect avail = scr ? scr->availableGeometry()
+                            : QGuiApplication::primaryScreen()->availableGeometry();
+    QPoint p(topGlobal.x(), topGlobal.y() - m_sigPopup->height() - 6);
+    if (p.y() < avail.top()) p.setY(botGlobal.y() + 6);
+    if (p.x() + m_sigPopup->width() > avail.right()) p.setX(avail.right() - m_sigPopup->width());
+    if (p.x() < avail.left()) p.setX(avail.left());
+    m_sigPopup->move(p);
+    m_sigPopup->show();
+}
+
+void ScriptEditor::hideSignatureHelp() {
+    if (m_sigPopup && m_sigPopup->isVisible()) m_sigPopup->hide();
 }
 
 void ScriptEditor::inputMethodEvent(QInputMethodEvent* _ev) {
@@ -1616,13 +1878,23 @@ bool ScriptEditor::handleAutoPair(QKeyEvent* _ev) {
 bool ScriptEditor::handleEnterIndent() {
     QTextCursor c = textCursor();
     if (c.hasSelection()) c.removeSelectedText();
-    const QString line = c.block().text();
+    QTextBlock curBlock = c.block();
+    const QString line = curBlock.text();
     const int col = c.positionInBlock();
     int i = 0;
     while (i < col && (line[i] == ' ' || line[i] == '\t')) ++i;
     const QString indent = line.left(i);
     const QString before = line.left(col).trimmed();
     const QString after = line.mid(col).trimmed();
+
+    int movedRow = 0;
+    if (col == 0 && !line.isEmpty()) {
+        if (auto* d = static_cast<BpBlockData*>(curBlock.userData())) {
+            movedRow = d->origRow;
+            m_syncingBreakpoints = true;
+            curBlock.setUserData(nullptr);
+        }
+    }
 
     c.beginEditBlock();
     if (before.endsWith('{') && after.startsWith('}')) {
@@ -1636,6 +1908,11 @@ bool ScriptEditor::handleEnterIndent() {
         c.insertText(QLatin1Char('\n') + indent);
     }
     c.endEditBlock();
+    if (movedRow > 0) {
+        c.block().setUserData(new BpBlockData(movedRow));
+        m_syncingBreakpoints = false;
+        syncBreakpointsFromBlocks();
+    }
     setTextCursor(c);
     return true;
 }

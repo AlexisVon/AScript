@@ -11,6 +11,7 @@
 
 class AsHighlighter;
 class QContextMenuEvent;
+class QFocusEvent;
 class QFrame;
 class QInputMethodEvent;
 class QLabel;
@@ -54,6 +55,7 @@ public:
     void clearExecutionLine();
     // breakpoint markers in the gutter; clicking a gutter row emits breakpointToggled
     void setBreakpoints(const QMap<int, BreakpointKind>& _rows);
+    void reattachBreakpoints(); // re-anchor existing m_breakpoints after setPlainText reload
     void gutterClicked(int _y);
     void gotoLine(int _row); // scroll the row into view (center)
     void rebuildSelections(); // current line + highlights + breakpoint hit
@@ -72,6 +74,7 @@ signals:
     void bcRequested(); // "查看字节码" / "返回原文" in the context menu
     void formatRequested(); // "格式化" — engine prtfmt on the doc text
     void breakpointToggled(int _row); // gutter click, 1-based row
+    void breakpointsRelocated(const QMap<int, int>& _oldToNew); // line edits shifted/removed rows
     void reloadRequested(); // user clicked reload on the external-change banner
 
 protected:
@@ -81,6 +84,7 @@ protected:
     void mousePressEvent(QMouseEvent* _ev) override; // any click closes the popup
     void mouseMoveEvent(QMouseEvent* _ev) override; // hover tooltip
     void leaveEvent(QEvent* _ev) override; // hide hover tooltip
+    void focusOutEvent(QFocusEvent* _ev) override; // hide popups
     void inputMethodEvent(QInputMethodEvent* _ev) override; // track IME pre-edit state
     bool eventFilter(QObject* _obj, QEvent* _ev) override;
 
@@ -107,15 +111,23 @@ private:
     void insertCompletion(bool _asCall); // Tab → name; Enter → "name(p1, p2)" snippet
     void buildStaticItems(); // extend + define from core::document() + keyword tables
 
-    // hover tooltip — show info for the word under the mouse
+    // hover tooltip & signature help — unified on DocModel
     void hideHoverTooltip();
     QList<CompletionItemData> collectMatches(const QString& _word) const;
+    const doc::Entry* resolveDocEntry(const QString& _chain, const QString& _name) const;
+    QString textBeforeCursorWindow(const QTextCursor& _c, int _maxChars = 2000) const;
+    void updateSignatureHelp();
+    void hideSignatureHelp();
 
     // line ops (VSCode semantics, shortcut table-driven)
     void cutLine(); // no selection → whole line to clipboard + delete
     void copyLine(); // no selection → whole line to clipboard
     void pasteLine(); // line clipboard → insert above the current line
     void moveLines(int _dir); // ±1: move the block group past the adjacent line
+    void insertLineBelow(); // Ctrl+Enter: new indented line below current line
+    void insertLineAbove(); // Ctrl+Shift+Enter: new indented line above current line
+    void attachBreakpointBlocks(); // anchor m_breakpoints onto QTextBlocks via userData
+    void syncBreakpointsFromBlocks(); // detect shifted/deleted breakpoint blocks after edits
 
     QWidget* lineNumberArea;
     QSyntaxHighlighter* m_highlighter; // owned; default AsHighlighter, swappable
@@ -124,8 +136,12 @@ private:
     QLabel* m_astLabel = nullptr;
     QSyntaxHighlighter* m_astHl = nullptr;
     CompletionPopup* m_popup = nullptr;
+    QLabel* m_sigPopup = nullptr; // call-tip popup above cursor
+    bool m_sigSuppressed = false; // Esc hides signature help until context changes
     QTimer m_completeTimer; // 300ms single-shot debounce
     QList<CompletionItemData> m_staticItems; // extend/define/keyword/builtin/literal candidates
+    doc::Document m_baseDoc; // parsed core::document() shared by hover / signature help / enum completion
+    QHash<QString, int> m_baseIndex; // lowercase "$name" -> index in m_baseDoc.entries
     HintProvider* m_hints = nullptr;
     QString m_filePath; // current document path; empty = untitled
     // user-level candidates (user defs, variables, custom word lists) are a
@@ -141,6 +157,7 @@ private:
     bool m_showLineNumbers = true; // AST lines don't map to source rows — hide the gutter
     int m_execRow = -1; // paused execution row, -1 = none
     QMap<int, BreakpointKind> m_breakpoints; // rows with a marker
+    bool m_syncingBreakpoints = false; // guard against re-entrant blockCountChanged sync
 
     // hover tooltip state
     QString m_hoveredWord; // last word the mouse rested on

@@ -123,6 +123,46 @@ void BreakpointStore::remove(const QString& _path, int _line) {
     save();
 }
 
+bool BreakpointStore::relocate(const QString& _path, const QMap<int, int>& _oldToNew) {
+    const QString key = key_of(_path);
+    if (key.isEmpty() || !m_lines.contains(key)) return false;
+
+    const QSet<int> oldLines = m_lines.value(key);
+    const QSet<int> oldDisabled = m_disabled.value(key);
+    const QMap<int, QString> oldLogs = m_logs.value(key);
+    const QMap<int, QString> oldConds = m_conditions.value(key);
+
+    QSet<int> newLines;
+    QSet<int> newDisabled;
+    QMap<int, QString> newLogs;
+    QMap<int, QString> newConds;
+
+    for (int oldRow : oldLines) {
+        const auto it = _oldToNew.constFind(oldRow);
+        if (it == _oldToNew.constEnd() || it.value() <= 0) continue; // line deleted
+        const int newRow = it.value();
+        newLines.insert(newRow);
+        if (oldDisabled.contains(oldRow)) newDisabled.insert(newRow);
+        if (oldLogs.contains(oldRow)) newLogs.insert(newRow, oldLogs.value(oldRow));
+        if (oldConds.contains(oldRow)) newConds.insert(newRow, oldConds.value(oldRow));
+    }
+
+    if (newLines == oldLines && newDisabled == oldDisabled && newLogs == oldLogs &&
+        newConds == oldConds)
+        return false;
+
+    if (newLines.isEmpty()) m_lines.remove(key);
+    else m_lines[key] = newLines;
+    if (newDisabled.isEmpty()) m_disabled.remove(key);
+    else m_disabled[key] = newDisabled;
+    if (newLogs.isEmpty()) m_logs.remove(key);
+    else m_logs[key] = newLogs;
+    if (newConds.isEmpty()) m_conditions.remove(key);
+    else m_conditions[key] = newConds;
+    save();
+    return true;
+}
+
 void BreakpointStore::clearAll() {
     m_lines.clear();
     m_disabled.clear();

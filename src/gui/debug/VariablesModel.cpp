@@ -16,27 +16,33 @@ void VariablesModel::setRoot(const QString& _ref, bool _request) {
     if (_request && !_ref.isEmpty()) emit snapshotRequested(_ref, 0);
 }
 
+QString VariablesModel::rootRef() const {
+    return m_root ? m_root->ref : QString();
+}
+
 void VariablesModel::clear() {
     beginResetModel();
     m_root.reset();
-    m_watchRef.clear();
+    m_watchRefs.clear();
+    m_seenTypes.clear();
     endResetModel();
 }
 
-void VariablesModel::apply(const QString& _ref, quint64 _ofst, const QVariantList& _nodes, bool _more) {
+void VariablesModel::apply(const QString& _ref, quint64 _ofst, quint64 _nextOfst,
+                           const QVariantList& _nodes, bool _more) {
     if (!m_root) return;
     node* target = find(_ref);
     if (!target || _ofst != target->fetched) return; // duplicate or stale page
     target->pending = false;
     target->loaded = true;
+    target->fetched = _nextOfst;
+    target->more = _more;
 
-    if (_nodes.isEmpty()) {
-        target->more = false;
-        return;
-    }
+    if (_nodes.isEmpty()) return;
     const QModelIndex parentIndex =
         target == m_root.get() ? QModelIndex() : createIndex(rowOf(target), 0, target);
     const int first = static_cast<int>(target->kids.size());
+    bool newTypes = false;
     beginInsertRows(parentIndex, first, first + static_cast<int>(_nodes.size()) - 1);
     for (const auto& nv : _nodes) {
         const QVariantMap m = nv.toMap();
@@ -46,14 +52,40 @@ void VariablesModel::apply(const QString& _ref, quint64 _ofst, const QVariantLis
         child->value = m.value(QStringLiteral("value")).toString();
         child->kind = m.value(QStringLiteral("kind")).toString();
         child->ref = m.value(QStringLiteral("ref")).toString();
-        child->watching = !child->ref.isEmpty() && child->ref == m_watchRef;
+        child->watching = !child->ref.isEmpty() && m_watchRefs.contains(child->ref);
         child->has_children = m.value(QStringLiteral("hasChildren")).toBool();
         child->parent = target;
+        if (!child->type.isEmpty() && !m_seenTypes.contains(child->type)) {
+            m_seenTypes.insert(child->type);
+            newTypes = true;
+        }
         target->kids.push_back(std::move(child));
     }
-    target->fetched += static_cast<quint64>(_nodes.size());
-    target->more = _more;
     endInsertRows();
+    if (newTypes) {
+        QStringList list = m_seenTypes.values();
+        list.sort();
+        emit typesDiscovered(list);
+    }
+}
+
+void VariablesModel::setWatchLimit(int _limit) {
+    m_watchLimit = _limit < 1 ? 1 : _limit;
+}
+
+void VariablesModel::setWatching(const QString& _ref, bool _on) {
+    if (_ref.isEmpty()) return;
+    if (_on) {
+        if (!m_watchRefs.contains(_ref)) m_watchRefs.append(_ref);
+    } else {
+        m_watchRefs.removeAll(_ref);
+    }
+    node* n = find(_ref);
+    if (n && n->watching != _on) {
+        n->watching = _on;
+        const QModelIndex idx = createIndex(rowOf(n), 2, n);
+        emit dataChanged(idx, idx, {Qt::CheckStateRole});
+    }
 }
 
 QModelIndex VariablesModel::index(int _row, int _column, const QModelIndex& _parent) const {
@@ -109,10 +141,15 @@ bool VariablesModel::setData(const QModelIndex& _index, const QVariant& _value, 
     if (!n || n->kind != QLatin1String("handle") || n->ref.isEmpty()) return false;
     const bool on = _value.toInt() == Qt::Checked;
     if (on) {
-        clearWatching(n);
-        m_watchRef = n->ref;
+        if (!m_watchRefs.contains(n->ref)) {
+            if (m_watchRefs.size() >= m_watchLimit) {
+                emit watchLimitReached(m_watchLimit);
+                return false;
+            }
+            m_watchRefs.append(n->ref);
+        }
     } else {
-        m_watchRef.clear();
+        m_watchRefs.removeAll(n->ref);
     }
     if (n->watching != on) {
         n->watching = on;
@@ -180,20 +217,4 @@ int VariablesModel::rowOf(const node* _n) const {
     for (size_t i = 0; i < kids.size(); ++i)
         if (kids[i].get() == _n) return static_cast<int>(i);
     return 0;
-}
-
-void VariablesModel::clearWatching(node* _exception) {
-    if (!m_root) return;
-    std::vector<node*> stack;
-    for (auto& k : m_root->kids) stack.push_back(k.get());
-    while (!stack.empty()) {
-        node* n = stack.back();
-        stack.pop_back();
-        if (n != _exception && n->watching) {
-            n->watching = false;
-            const QModelIndex idx = createIndex(rowOf(n), 2, n);
-            emit dataChanged(idx, idx, {Qt::CheckStateRole});
-        }
-        for (auto& k : n->kids) stack.push_back(k.get());
-    }
 }

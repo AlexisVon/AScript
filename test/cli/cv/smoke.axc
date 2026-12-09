@@ -84,6 +84,13 @@ var er = cv.erode(gray, 3, 1);
 var di = cv.dilate(gray, 3, 1);
 var op = cv.morphology(gray, "open", 3, 1);
 var bl = cv.blur(gray, 3);
+var bl_rect = cv.blur(gray, [5, 1]);
+var gb_rect = cv.gaussian_blur(gray, [5, 3], [1.5, 0.5]);
+var gb_zero = cv.gaussian_blur(gray, [0, 3], [1.2, 0.0]);
+var er_rect = cv.erode(gray, [1, 5], 2, "cross");
+var di_ell = cv.dilate(gray, [5, 3], 1, "ellipse");
+var custom_k = cv.create(5, 3, "8u", 0xFFFFFF);
+var op_custom = cv.morphology(gray, "close", custom_k, 1);
 var med = cv.median_blur(gray, 3);
 var bil = cv.bilateral(back, 5, 50, 50);
 var lap = cv.laplacian(gray, 1);
@@ -98,3 +105,65 @@ var xo = cv.bitwise_xor(back, back);
 var nt = cv.bitwise_not(back);
 var cl = cv.clone(back);
 $io_print("arith ok\n");
+
+// xform area: chained transforms, commit + continue, detached trace after remove, exact valid-region bounds
+var xf_src = cv.create(100, 100, "8uc3", 0x102030);
+cv.xform("t", xf_src);
+cv.t.crop(20, 20, 40, 20);
+cv.t.rotate(90);
+var ti = cv.t.info();
+$io_print("xform: %1x%2 pending=%3\n", ti.width, ti.height, ti.pending);
+
+var xf_out1 = cv.t.commit();
+var ti2 = cv.t.info();
+var xf_out1_info = cv.info(xf_out1);
+$io_print("commit1: %1x%2 pending=%3\n", xf_out1_info.width, xf_out1_info.height, ti2.pending);
+
+// Continue chaining on the same area after commit, then export trace and remove area
+cv.t.resize(40, 80, "linear");
+var xf_out2 = cv.t.commit();
+var xf_tr = cv.t.trace();
+var xf_other = cv.t.apply(xf_src);
+remove cv.t;
+
+// Drop source image; trace must still map both ways accurately
+xf_src = null;
+var fwd = cv.map_point(xf_tr, 20, 20);
+var inv = cv.inv_map_point(xf_tr, fwd[0], fwd[1]);
+var xf_out2_info = cv.info(xf_out2);
+var xf_other_info = cv.info(xf_other);
+var tr_info = cv.info(xf_tr);
+$io_print("trace: %1x%2 fwd=%3,%4 inv=%5,%6\n",
+    xf_out2_info.width, xf_out2_info.height,
+    $math_round(fwd[0]), $math_round(fwd[1]),
+    $math_round(inv[0]), $math_round(inv[1]));
+$io_print("apply: %1x%2 mat=%3\n", xf_other_info.width, xf_other_info.height, $vec_size(tr_info.matrix));
+
+// crop -> rotate(45): corner padding maps inside 100x100 origin but outside 40x40 crop -> null
+var cr_src = cv.create(100, 100, "8u", 0x000000);
+cv.xform("cr", cr_src);
+cv.cr.crop(30, 30, 40, 40);
+cv.cr.rotate(45, 0x000000, "linear");
+var cr_tr = cv.cr.trace();
+remove cv.cr;
+var oob_crop_rot = cv.inv_map_point(cr_tr, 0, 0);
+var oob_fwd = cv.map_point(cr_tr, 10, 10);
+$io_print("oob: inv=%1 fwd=%2\n", oob_crop_rot == null, oob_fwd == null);
+
+// arbitrary top-level rotate + get_pixel / set_pixel
+var arb = cv.rotate(back, 30, 0x204060, "linear");
+var arb_info = cv.info(arb);
+$io_print("arb_rot: %1x%2\n", arb_info.width, arb_info.height);
+
+var px1 = cv.create(8, 8, "8u", 0x000000);
+cv.set_pixel(px1, 2, 3, 200);
+$io_print("px1: %1\n", cv.get_pixel(px1, 2, 3));
+
+var px3 = cv.create(8, 8, "8uc3", 0x000000);
+cv.set_pixel(px3, 1, 2, [10, 20, 30]);
+var v3 = cv.get_pixel(px3, 1, 2);
+$io_print("px3: %1,%2,%3\n", v3[0], v3[1], v3[2]);
+
+var pxf = cv.create(4, 4, "32f");
+cv.set_pixel(pxf, 0, 0, 1.5);
+$io_print("pxf: %1\n", cv.get_pixel(pxf, 0, 0));

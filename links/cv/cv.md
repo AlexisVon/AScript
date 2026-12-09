@@ -26,8 +26,13 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 `ext` 可写 `"png"` 或 `".png"`，支持 OpenCV 自带的 PNG/JPEG/WebP/TIFF/BMP 编码器。
 ### `cv.create(width, height, type, [color]) → handle`
 ### `cv.clone(img) → handle`
-### `cv.info(img) → map`
-返回 `{width, height, channels, depth, mat_type}`（`type` 是语言内置函数名，不能作字段名）。
+### `cv.get_pixel(img, x, y) → number | vec`
+读取 `(x, y)` 像素值：单通道返回标量（整型深度返回 int，浮点返回 float），多通道按 Mat 原始通道顺序返回 `vec`。
+### `cv.set_pixel(img, x, y, value) → handle`
+原地写入 `(x, y)` 像素值（按深度饱和截断），返回同一句柄；单通道传标量，多通道传长度等于通道数的 `vec`。
+### `cv.info(handle) → map`
+- 对 `cv::Mat` 返回 `{width, height, channels, depth, mat_type}`（`type` 是语言内置函数名，不能作字段名）。
+- 对 `cv::Trace` 返回 `{width, height, origin_width, origin_height, matrix}`。
 ### `cv.version() → string`
 
 ## 几何
@@ -36,11 +41,28 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 `interp`：`nearest` | `linear` | `cubic` | `area` | `lanczos`。
 ### `cv.crop(img, x, y, width, height) → handle`
 裁剪并复制，不共享原图。
-### `cv.rotate(img, angle) → handle`
-`angle`：`90` / `180` / `270`（负值等价）。
+### `cv.rotate(img, angle, [fill=0], [interp="linear"]) → handle`
+顺时针旋转 `angle` 度；`0` / `90` / `180` / `270`（及等价负值）走无损正交快路径，其他任意角度围绕中心旋转并以 `fill`（`0xRRGGBB`）填充空白区域。
 ### `cv.flip(img, axis) → handle`
 `axis`：`"x"`（上下翻转）| `"y"`（左右翻转）| `"both"`，也接受 `0` / `1` / `-1`。
 ### `cv.transpose(img) → handle`
+
+## 连续变换区（area）与坐标溯源
+
+### `cv.xform(key, img) → bool`
+创建命名变换区 `cv.<key>`（同名时覆盖旧区），用语言关键字 `remove cv.<key>;` 释放。区域内复用几何算子（省去 `img` 参数）叠加 3×3 变换矩阵，单步走 OpenCV 快路径、多步合并为单次 `warpAffine`：
+
+- `cv.<key>.crop(x, y, width, height)` / `resize(width, height, [interp])` / `rotate(angle, [fill], [interp])` / `flip(axis)` / `transpose()`
+- `cv.<key>.commit() → handle`：结算当前待执行变换并返回独立 `cv::Mat`；`cv.<key>` 可继续追加变换并再次 `commit`。
+- `cv.<key>.trace() → trace`：导出不含像素的轻量溯源句柄 `cv::Trace`（含 3×3 矩阵与每步裁切/旋转有效域约束），`remove cv.<key>;` 后仍可长期溯源。
+- `cv.<key>.apply(img) → handle`：将当前累积变换应用到另一张图，不改变 `cv.<key>` 状态。
+- `cv.<key>.reset([img])`：传入新图时重置整个变换区，不传参时以当前状态为新坐标原点。
+- `cv.<key>.map_point(x, y)` / `inv_map_point(x, y)` / `info()`：直接查询当前变换区坐标映射与状态。
+
+### `cv.map_point(trace, x, y) → vec | null`
+将最初源图坐标 `(x, y)` 映射到结果图 `[x', y']`；若落出有效域（含中间裁切/旋转边界）则返回 `null`。
+### `cv.inv_map_point(trace, x, y) → vec | null`
+将结果图坐标 `(x, y)` 反向映射回最初源图 `[x0, y0]`；若落出源图或中间裁切有效域（如 `crop → rotate` 产生的填充边）则返回 `null`。
 
 ## 色彩与阈值
 
@@ -56,8 +78,9 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 ## 滤波
 
 ### `cv.blur(img, ksize) → handle`
+`ksize` 可为正整数 `k` 或 `[kw, kh]`。
 ### `cv.gaussian_blur(img, ksize, [sigma=0]) → handle`
-`ksize` 为 0 时必须给正 `sigma`。
+`ksize` 可为 `k` 或 `[kw, kh]`（各自为正奇数或 0）；`sigma` 可为单值或 `[sigmaX, sigmaY]`；某维度 `ksize` 为 0 时对应方向必须有正 `sigma`。
 ### `cv.median_blur(img, ksize) → handle`
 `ksize` 为奇数且 ≥ 3。
 ### `cv.bilateral(img, d, sigma_color, sigma_space) → handle`
@@ -70,10 +93,10 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 
 ## 形态学
 
-### `cv.erode(img, ksize, [iterations=1]) → handle`
-### `cv.dilate(img, ksize, [iterations=1]) → handle`
-### `cv.morphology(img, op, ksize, [iterations=1]) → handle`
-`op`：`open`、`close`、`gradient`、`tophat`、`blackhat`。
+### `cv.erode(img, ksize, [iterations=1], [shape="rect"]) → handle`
+### `cv.dilate(img, ksize, [iterations=1], [shape="rect"]) → handle`
+### `cv.morphology(img, op, ksize, [iterations=1], [shape="rect"]) → handle`
+`op`：`open`、`close`、`gradient`、`tophat`、`blackhat`。`ksize` 可为正整数 `k`、`[kw, kh]` 或自定义核图像句柄（传自定义核时不可指定 `shape`）；`shape`：`rect` | `cross` | `ellipse`。
 
 ## 绘图（原地）
 
@@ -119,8 +142,9 @@ $io_print("%1x%2, %3 bytes\n", info.width, info.height, $bytes_size(png));
 
 ## 调试视图
 
-调试器暂停时，变量树里的图像句柄可打开“视图”。cv 为 `cv::Mat` 注册类型名与一行摘要（`宽x高 c通道 深度`），查看时返回全尺寸 BMP：
+调试器暂停时，变量树里的图像句柄可打开“视图”。cv 为 `cv::Mat` 注册类型名与一行摘要（`宽x高 c通道 深度`），查看时返回 BMP（长边超过 2048 时等比缩放并标注 `scaled`）：
 
 - 8U 的 1/3 通道直接输出；4 通道丢弃 alpha。
 - 16U、整型、浮点先归一化到 8U，视图标注“显示已归一化”。
 - 2 通道或超过 4 通道不提供视图，调试器显示打开失败。
+- `cv::Trace` 句柄注册了文本视图（起止尺寸、有效域约束步数与 3×3 变换矩阵）。

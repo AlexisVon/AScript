@@ -14,7 +14,12 @@
             "type": "string",
             "optional": true,
             "default": "r",
-            "desc": "r = read, w = write (truncate), a = append (create if missing)"
+            "desc": "file open mode",
+            "enum": [
+              {"value": "r", "desc": "read"},
+              {"value": "w", "desc": "write (truncate)"},
+              {"value": "a", "desc": "append (create if missing)"}
+            ]
           }
         ],
         "ret": {

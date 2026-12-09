@@ -4,6 +4,7 @@
 #include <QDockWidget>
 #include <QVariantMap>
 
+class QCloseEvent;
 class QLabel;
 class QPlainTextEdit;
 class QStackedWidget;
@@ -17,9 +18,16 @@ class ViewDock : public QDockWidget {
 public:
     explicit ViewDock(QWidget* _parent = nullptr);
 
+    void set_ref(const QString& _ref);
     void clear_view();
     void show_failure(const QString& _ref, const QString& _type, const QString& _error);
     void show_view(const QString& _ref, const QString& _type, const QVariantMap& _view);
+
+signals:
+    void userClosed();
+
+protected:
+    void closeEvent(QCloseEvent* _ev) override;
 
 private:
     QString caption(const QString& _ref, const QString& _type, const QVariantMap& _view) const;

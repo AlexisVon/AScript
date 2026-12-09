@@ -170,6 +170,10 @@ ScriptEditor* EditorArea::openFile(const QString& _path) {
     connect(ed, &ScriptEditor::formatRequested, this, &EditorArea::formatRequested);
     connect(ed, &ScriptEditor::breakpointToggled, this,
             [this, ed](int _row) { emit breakpointToggled(docOf(ed).path, _row); });
+    connect(ed, &ScriptEditor::breakpointsRelocated, this,
+            [this, ed](const QMap<int, int>& _oldToNew) {
+                emit breakpointsRelocated(docOf(ed).path, _oldToNew);
+            });
     connect(ed, &ScriptEditor::reloadRequested, this, [this, ed] { reloadDoc(ed); });
     connect(ed, &QPlainTextEdit::cursorPositionChanged, this, [this, ed] { emit_cursor_pos(this, ed); });
     watchPath(_path);
@@ -196,6 +200,10 @@ ScriptEditor* EditorArea::newDocument() {
     connect(ed, &ScriptEditor::formatRequested, this, &EditorArea::formatRequested);
     connect(ed, &ScriptEditor::breakpointToggled, this,
             [this, ed](int _row) { emit breakpointToggled(docOf(ed).path, _row); });
+    connect(ed, &ScriptEditor::breakpointsRelocated, this,
+            [this, ed](const QMap<int, int>& _oldToNew) {
+                emit breakpointsRelocated(docOf(ed).path, _oldToNew);
+            });
     connect(ed, &ScriptEditor::reloadRequested, this, [this, ed] { reloadDoc(ed); });
     connect(ed, &QPlainTextEdit::cursorPositionChanged, this, [this, ed] { emit_cursor_pos(this, ed); });
     setCurrentWidget(ed);
@@ -342,6 +350,11 @@ void EditorArea::applySettings() {
     }
 }
 
+void EditorArea::dismissWelcome() {
+    m_welcomeDismissed = true;
+    updateWelcome();
+}
+
 EditorArea::Doc& EditorArea::docOf(QPlainTextEdit* _editor) {
     for (auto& doc : m_docs)
         if (doc.editor == _editor) return doc;
@@ -387,6 +400,7 @@ void EditorArea::reloadDoc(ScriptEditor* _ed) {
     const bool blocked = _ed->blockSignals(true);
     _ed->setPlainText(text);
     _ed->blockSignals(blocked);
+    _ed->reattachBreakpoints();
     doc.dirty = false;
     _ed->hideExternalChangeBanner();
     updateTab(_ed);
@@ -445,9 +459,10 @@ void EditorArea::updateWelcome() {
     const bool empty = count() == 0;
     tabBar()->setVisible(!empty);
     if (!m_welcome) return;
+    const bool show = empty && !m_welcomeDismissed;
     m_welcome->setGeometry(rect());
-    m_welcome->setVisible(empty);
-    if (empty) m_welcome->raise();
+    m_welcome->setVisible(show);
+    if (show) m_welcome->raise();
 }
 
 void EditorArea::resizeEvent(QResizeEvent* _ev) {

@@ -25,6 +25,7 @@ namespace {
         case CompletionItemData::Builtin: return QColor(0xd3, 0x86, 0x9b); // purple
         case CompletionItemData::Link: return QColor(0x8e, 0xc0, 0x7c); // green
         case CompletionItemData::Import: return QColor(0x83, 0xa5, 0x98); // blue
+        case CompletionItemData::Enum: return QColor(0xb8, 0xbb, 0x26); // bright green (string literal)
         default: return QColor(0xeb, 0xdb, 0xb2); // fg1 — variables
         }
     }
@@ -34,6 +35,7 @@ namespace {
         switch (_kind) {
         case CompletionItemData::Link: return QColor(0x8e, 0xc0, 0x7c);
         case CompletionItemData::Import: return QColor(0x83, 0xa5, 0x98);
+        case CompletionItemData::Enum: return QColor(0xb8, 0xbb, 0x26);
         default: return QColor(0xa8, 0x99, 0x84);
         }
     }

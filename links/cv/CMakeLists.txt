@@ -1,6 +1,9 @@
 # cv link library — OpenCV image operators
 set(LINK_NAME cv)
-set(LINK_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/cv.cpp)
+set(LINK_SRC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cv.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cv_xform.cpp
+)
 
 set(ASCRIPT_OPENCV_ROOT "${CMAKE_SOURCE_DIR}/lib/opencv" CACHE PATH "Vendored OpenCV install tree")
 
@@ -18,6 +21,7 @@ find_package(OpenCV 4.14 CONFIG REQUIRED COMPONENTS core imgproc imgcodecs
 
 add_library(${LINK_NAME} SHARED ${LINK_SRC})
 target_include_directories(${LINK_NAME} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${PROJECT_SOURCE_DIR}/lib/alxlib/include/alxbase
     ${PROJECT_SOURCE_DIR}/lib/alxlib/include/alxcore
     ${PROJECT_SOURCE_DIR}/lib/alxlib/include/alxcomm
@@ -31,11 +35,20 @@ target_link_libraries(${LINK_NAME} PRIVATE
     ${OpenCV_LIBS}
     ${OPENCV_3RDPARTY_LIBS}
     ${CMAKE_SOURCE_DIR}/bin/alxlib/libalxbase.so
-    ${CMAKE_SOURCE_DIR}/bin/alxlib/libalxcore.so
-    ${CMAKE_SOURCE_DIR}/bin/alxlib/libalxcomm.so
 )
-# keep the statically linked OpenCV symbols local to cv.so
-target_link_options(${LINK_NAME} PRIVATE "-Wl,--exclude-libs,ALL")
+if(NOT MSVC)
+    target_compile_options(${LINK_NAME} PRIVATE
+        -fvisibility=hidden
+        -ffunction-sections
+        -fdata-sections
+    )
+    # keep the statically linked OpenCV symbols local to cv.so and drop unused sections
+    target_link_options(${LINK_NAME} PRIVATE
+        "-Wl,--exclude-libs,ALL"
+        "-Wl,--gc-sections"
+        "-Wl,--as-needed"
+    )
+endif()
 set_target_properties(${LINK_NAME} PROPERTIES
     PREFIX ""
     OUTPUT_NAME ${LINK_NAME}

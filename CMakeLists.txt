@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(AScript VERSION 1.1.0 LANGUAGES CXX)
+project(AScript VERSION 1.1.2 LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
 # Compiler / standard
@@ -258,6 +258,7 @@ if(BUILD_GUI)
         src/gui/EditorArea.cpp
         src/gui/AsHighlighter.cpp
         src/gui/CompletionPopup.cpp
+        src/gui/DocModel.cpp
         src/gui/HintProvider.cpp
         src/gui/FileTreeDock.cpp
         src/gui/SearchPanel.cpp
@@ -345,6 +346,7 @@ if(BUILD_GUI_TESTS)
 
     add_executable(axc-hint-test
         test/gui/hint_test.cpp
+        src/gui/DocModel.cpp
         src/gui/HintProvider.cpp
     )
 

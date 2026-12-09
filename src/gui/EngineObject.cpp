@@ -49,6 +49,7 @@ void EngineObject::prepare_session() {
     m_session->set_run_options(opts);
     m_session->set_trace_path(m_trace_path);
     m_session->set_multi_thread(Settings::multiThreadDebug());
+    m_session->set_snapshot_filter(m_snap_query, m_snap_type);
 }
 
 void EngineObject::runText(const QString& _code, const QString& _filePath, bool _debug) {
@@ -143,6 +144,12 @@ QString EngineObject::snapshotRef() const {
 
 void EngineObject::requestSnapshot(const QString& _ref, quint64 _ofst) {
     if (m_session && m_session->isPaused()) m_session->request_snapshot(_ref, _ofst);
+}
+
+void EngineObject::setSnapshotFilter(const QString& _query, const QString& _type) {
+    m_snap_query = _query;
+    m_snap_type = _type;
+    if (m_session) m_session->set_snapshot_filter(_query, _type);
 }
 
 void EngineObject::requestView(const QString& _ref) {

@@ -7,7 +7,12 @@
           {
             "key": "type",
             "type": "string",
-            "desc": "tcp_server / tcp_client / udp_trans"
+            "desc": "transport mode",
+            "enum": [
+              {"value": "tcp_server", "desc": "bind and accept TCP peers"},
+              {"value": "tcp_client", "desc": "connect to a TCP server"},
+              {"value": "udp_trans", "desc": "bind a UDP socket"}
+            ]
           },
           {
             "key": "addr",

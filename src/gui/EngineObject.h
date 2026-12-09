@@ -35,6 +35,7 @@ public slots:
     bool consoleActive() const;
     QString snapshotRef() const;
     void requestSnapshot(const QString& _ref, quint64 _ofst = 0);
+    void setSnapshotFilter(const QString& _query, const QString& _type);
     void requestView(const QString& _ref);
     void syncBreakpoints(const QString& _path);
     void stepOver();
@@ -59,7 +60,8 @@ signals:
     void logMessage(const QString& _text); // runner diagnostics, not script output
     void runnerStarted(quint64 _pid);
     void consoleReady();
-    void snapshotReady(const QString& _ref, quint64 _ofst, const QVariantList& _nodes, bool _more);
+    void snapshotReady(const QString& _ref, quint64 _ofst, quint64 _nextOfst, const QVariantList& _nodes,
+                       bool _more);
     void viewReady(const QString& _ref, bool _ok, const QString& _error, const QVariantMap& _view);
     void logPathChanged(const QString& _path); // session log of the new run; empty when logging is off
     void threadsChanged(const QVariantList& _threads, quint64 _stop, int _known, int _captured);
@@ -72,5 +74,7 @@ private:
     Session* m_session = nullptr;
     bool m_skip_traps = false;
     QString m_trace_path;
+    QString m_snap_query;
+    QString m_snap_type;
 };
 #endif // ENGINEOBJECT_H

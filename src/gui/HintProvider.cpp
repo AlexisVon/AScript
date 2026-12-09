@@ -5,10 +5,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QJsonValue>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -24,13 +20,6 @@ namespace {
 #else
         return QStringLiteral(".so");
 #endif
-    }
-
-    QString cleanDesc(const QString& _s) {
-        QString s = _s.trimmed();
-        s.replace('\n', ' ').replace('\r', ' ');
-        if (s.size() > 80) s = s.left(77) + "...";
-        return s;
     }
 
     // splitTopLevel — split on _sep outside strings and (), [], {}
@@ -162,6 +151,11 @@ namespace {
         return base + linkSuffix();
     }
 
+    QString expandLibraryPath(const QString& _expr, const QString& _base) {
+        return QString::fromStdString(
+            core::project::expand_path(_expr.toStdString(), _base.toStdString()));
+    }
+
 } // namespace
 
 void HintProvider::setProject(const QString& _projectDir, const QStringList& _path,
@@ -171,13 +165,6 @@ void HintProvider::setProject(const QString& _projectDir, const QStringList& _pa
     m_docpath = _docpath;
     m_userDirs = _userDirs;
 }
-
-namespace {
-    QString expandLibraryPath(const QString& _expr, const QString& _base) {
-        return QString::fromStdString(
-            core::project::expand_path(_expr.toStdString(), _base.toStdString()));
-    }
-} // namespace
 
 void HintProvider::setLimit(int _entries) {
     m_limit = qMax(0, _entries);
@@ -208,47 +195,62 @@ void HintProvider::reload(const QList<QPair<QString, QString>>& _docs) {
 
 QList<CompletionItemData> HintProvider::complete(const QString& _text, const QString& _filePath,
                                                  const QString& _chain, const QString& _partial) {
-    scanAliases(_text);
-    const QString alias = _chain.section('.', 0, 0);
     Kind kind;
-    QString target;
-    const auto linkIt = m_links.constFind(alias);
-    if (linkIt != m_links.constEnd()) {
-        kind = Kind::Link;
-        target = linkIt->path;
-    } else {
-        const auto importIt = m_imports.constFind(alias);
-        if (importIt == m_imports.constEnd()) return {};
-        kind = Kind::Import;
-        target = importIt->path;
-    }
+    QString source;
+    const QList<doc::Entry>* entries = entriesForChain(_text, _filePath, _chain, kind, source);
+    if (!entries) return {};
 
-    const Doc* doc = cached(kind, target, moduleDirOf(_filePath));
-    if (!doc) return {};
-
-    // a second segment selects an area; "*" covers runtime instances
-    const QList<Symbol>* symbols = &doc->symbols;
-    if (_chain.contains('.')) {
-        const auto areaIt = doc->areas.constFind(_chain.section('.', 1, 1));
-        if (areaIt != doc->areas.constEnd()) symbols = &areaIt.value();
-        else if (!doc->wildcard.isEmpty()) symbols = &doc->wildcard;
-        else return {}; // no areas: alias.<anything>. has nothing to offer
-    }
-
+    const CompletionItemData::Kind itemKind =
+        kind == Kind::Link ? CompletionItemData::Link : CompletionItemData::Import;
     QList<CompletionItemData> out;
-    for (const Symbol& s : *symbols) {
-        if (!_partial.isEmpty() && !s.name.startsWith(_partial, Qt::CaseInsensitive)) continue;
-        CompletionItemData d;
-        d.name = s.name;
-        d.sig = s.sig;
-        d.desc = s.desc;
-        d.kind = kind == Kind::Link ? CompletionItemData::Link : CompletionItemData::Import;
-        d.params = s.params;
-        d.source = doc->source;
-        d.call = s.call;
-        out.append(d);
+    for (const doc::Entry& e : *entries) {
+        if (!_partial.isEmpty() && !e.name.startsWith(_partial, Qt::CaseInsensitive)) continue;
+        if (!e.call) {
+            CompletionItemData d;
+            d.name = e.name;
+            if (!e.value.isEmpty()) d.sig = QStringLiteral("= ") + e.value;
+            d.desc = doc::shortDesc(e.desc);
+            d.kind = itemKind;
+            d.source = source;
+            d.call = false;
+            out.append(d);
+            continue;
+        }
+        if (e.overloads.isEmpty()) {
+            CompletionItemData d;
+            d.name = e.name;
+            d.sig = QStringLiteral("()");
+            d.kind = itemKind;
+            d.source = source;
+            d.call = true;
+            out.append(d);
+            continue;
+        }
+        for (const doc::Overload& ov : e.overloads) {
+            CompletionItemData d;
+            d.name = e.name;
+            d.sig = doc::overloadParamsSig(ov, false);
+            d.desc = doc::shortDesc(ov.desc);
+            d.kind = itemKind;
+            for (const doc::Param& p : ov.params) d.params.append(p.placeholder());
+            d.source = source;
+            d.call = true;
+            out.append(d);
+        }
     }
     return out;
+}
+
+const doc::Entry* HintProvider::resolveEntry(const QString& _text, const QString& _filePath,
+                                             const QString& _chain, const QString& _name) {
+    Kind kind;
+    QString source;
+    const QList<doc::Entry>* entries = entriesForChain(_text, _filePath, _chain, kind, source);
+    if (!entries) return nullptr;
+    for (const doc::Entry& e : *entries) {
+        if (e.name.compare(_name, Qt::CaseInsensitive) == 0) return &e;
+    }
+    return nullptr;
 }
 
 QList<HintProvider::LibraryFile> HintProvider::libraryFiles() const {
@@ -286,9 +288,14 @@ QList<HintProvider::LibraryFile> HintProvider::libraryFiles() const {
     return out;
 }
 
+const doc::Document* HintProvider::document(Kind _kind, const QString& _absolutePath) {
+    const QFileInfo fi(_absolutePath);
+    return cached(_kind, fi.absoluteFilePath(), fi.absolutePath());
+}
+
 QString HintProvider::documentHtml(Kind _kind, const QString& _absolutePath) {
     const QFileInfo fi(_absolutePath);
-    const Doc* doc = cached(_kind, fi.absoluteFilePath(), fi.absolutePath());
+    const doc::Document* doc = cached(_kind, fi.absoluteFilePath(), fi.absolutePath());
     if (!doc) {
         if (_kind == Kind::Import && fi.suffix() == QLatin1String("axp")) {
             core::project::axp_view view;
@@ -301,34 +308,40 @@ QString HintProvider::documentHtml(Kind _kind, const QString& _absolutePath) {
         }
         return {};
     }
-    auto esc = [](const QString& _s) { return _s.toHtmlEscaped(); };
-    auto sym = [&](const Symbol& _s) {
-        QString row =
-            QStringLiteral("<p style=\"margin:2px 0\"><span style=\"color:#83a598;font-family:'Fira Code'\">") +
-            esc(_s.name) + esc(_s.sig) + QStringLiteral("</span>");
-        if (!_s.desc.isEmpty())
-            row += QStringLiteral("<br><span style=\"color:#a89984\">") + esc(_s.desc) +
-                   QStringLiteral("</span>");
-        return row + QStringLiteral("</p>");
-    };
-    QString html = QStringLiteral("<h2 style=\"color:#fbf1c7\">") + esc(fi.fileName()) +
-                   QStringLiteral("</h2><p style=\"color:#928374\">") + esc(_absolutePath) +
-                   QStringLiteral("</p>");
-    if (doc->symbols.isEmpty()) html += QStringLiteral("<p style=\"color:#a89984\">（无条目）</p>");
-    for (const Symbol& s : doc->symbols) html += sym(s);
-    for (auto it = doc->areas.begin(); it != doc->areas.end(); ++it) {
-        html += QStringLiteral("<h3 style=\"color:#fbf1c7\">area: ") + esc(it.key()) +
-                QStringLiteral("</h3>");
-        for (const Symbol& s : it.value()) html += sym(s);
-    }
-    if (!doc->wildcard.isEmpty()) {
-        html += QStringLiteral("<h3 style=\"color:#fbf1c7\">area: *</h3>");
-        for (const Symbol& s : doc->wildcard) html += sym(s);
-    }
-    return html;
+    return doc::overviewHtml(fi.fileName(), _absolutePath, doc->entries, doc->areas, doc->wildcard);
 }
 
-HintProvider::Doc* HintProvider::cached(Kind _kind, const QString& _target, const QString& _moduleDir) {
+const QList<doc::Entry>* HintProvider::entriesForChain(const QString& _text, const QString& _filePath,
+                                                       const QString& _chain, Kind& _kind, QString& _source) {
+    scanAliases(_text);
+    const QString alias = _chain.section('.', 0, 0);
+    QString target;
+    const auto linkIt = m_links.constFind(alias);
+    if (linkIt != m_links.constEnd()) {
+        _kind = Kind::Link;
+        target = linkIt->path;
+    } else {
+        const auto importIt = m_imports.constFind(alias);
+        if (importIt == m_imports.constEnd()) return nullptr;
+        _kind = Kind::Import;
+        target = importIt->path;
+    }
+
+    const doc::Document* doc = cached(_kind, target, moduleDirOf(_filePath));
+    if (!doc) return nullptr;
+    _source = doc->source;
+
+    // a second segment selects an area; "*" covers runtime instances
+    if (_chain.contains('.')) {
+        const auto areaIt = doc->areas.constFind(_chain.section('.', 1, 1));
+        if (areaIt != doc->areas.constEnd()) return &areaIt.value();
+        if (!doc->wildcard.isEmpty()) return &doc->wildcard;
+        return nullptr;
+    }
+    return &doc->entries;
+}
+
+doc::Document* HintProvider::cached(Kind _kind, const QString& _target, const QString& _moduleDir) {
     const bool absolute = QFileInfo(_target).isAbsolute();
     const QString key = cacheKey(absolute, _kind, _target, _moduleDir);
 
@@ -355,7 +368,7 @@ HintProvider::Doc* HintProvider::cached(Kind _kind, const QString& _target, cons
     if (resolved.isEmpty()) return nullptr;
 
     const QString source = _kind == Kind::Link ? linkSourceName(_target) : QFileInfo(resolved).fileName();
-    Doc doc;
+    doc::Document doc;
     if (!load(_kind, resolved, source, doc)) return nullptr;
     insert(_kind, src, key, std::move(doc));
 
@@ -364,45 +377,29 @@ HintProvider::Doc* HintProvider::cached(Kind _kind, const QString& _target, cons
     return it != m_pools[pool].end() ? &it.value() : nullptr;
 }
 
-bool HintProvider::load(Kind _kind, const QString& _docPath, const QString& _source, Doc& _doc) {
-    _doc = Doc{};
+bool HintProvider::load(Kind _kind, const QString& _docPath, const QString& _source, doc::Document& _doc) {
+    _doc = doc::Document{};
     _doc.source = _source;
 
     if (_kind == Kind::Link) {
         QFile f(_docPath);
         if (!f.open(QIODevice::ReadOnly)) return false;
-        QJsonParseError err;
-        const QJsonDocument json = QJsonDocument::fromJson(f.readAll(), &err);
-        if (err.error != QJsonParseError::NoError || !json.isObject()) return false;
-        parseFunctions(json.object(), _doc.symbols);
-        parseAreas(json.object(), _doc);
+        if (!doc::parseDocumentBytes(f.readAll(), {}, _doc)) return false;
     } else {
         core::project::axp_view view;
         std::string err;
         if (core::project::unpack_axp(_docPath.toStdString(), view, err)) {
             if (!view.has_hint) return false;
-            QJsonParseError jerr;
-            const QJsonDocument json =
-                QJsonDocument::fromJson(QByteArray::fromStdString(view.hint_text), &jerr);
-            if (jerr.error != QJsonParseError::NoError || !json.isObject()) return false;
-            parseFunctions(json.object(), _doc.symbols);
-            parseVariables(json.object(), _doc.symbols);
-            parseAreas(json.object(), _doc);
+            if (!doc::parseDocumentBytes(QByteArray::fromStdString(view.hint_text), {}, _doc)) return false;
         } else {
             if (QFileInfo(_docPath).suffix() == QLatin1String("axp")) return false; // corrupt product
             QFile f(_docPath);
             if (!f.open(QIODevice::ReadOnly)) return false;
-            scanSource(QString::fromUtf8(f.readAll()), _doc.symbols);
+            scanSource(QString::fromUtf8(f.readAll()), _doc.entries);
+            std::stable_sort(_doc.entries.begin(), _doc.entries.end(),
+                             [](const doc::Entry& _a, const doc::Entry& _b) { return _a.name < _b.name; });
         }
     }
-
-    auto sort = [](QList<Symbol>& _symbols) {
-        std::stable_sort(_symbols.begin(), _symbols.end(),
-                         [](const Symbol& _a, const Symbol& _b) { return _a.name < _b.name; });
-    };
-    sort(_doc.symbols);
-    for (auto it = _doc.areas.begin(); it != _doc.areas.end(); ++it) sort(it.value());
-    sort(_doc.wildcard);
     return true;
 }
 
@@ -478,7 +475,7 @@ QString HintProvider::resolve(Kind _kind, const QString& _target, const QString&
     return {};
 }
 
-void HintProvider::insert(Kind _kind, Source _src, const QString& _key, Doc&& _doc) {
+void HintProvider::insert(Kind _kind, Source _src, const QString& _key, doc::Document&& _doc) {
     const int pool = poolIndex(_kind, _src);
     auto it = m_pools[pool].find(_key);
     if (it != m_pools[pool].end()) {
@@ -549,70 +546,7 @@ QString HintProvider::cacheKey(bool _absolute, Kind _kind, const QString& _targe
            QLatin1Char('|') + m_projectDir;
 }
 
-void HintProvider::parseFunctions(const QJsonObject& _root, QList<Symbol>& _out) {
-    const QJsonObject funcs = _root.value(QStringLiteral("functions")).toObject();
-    for (auto it = funcs.begin(); it != funcs.end(); ++it) {
-        const QJsonArray overloads = it.value().toArray();
-        if (overloads.isEmpty()) {
-            Symbol s;
-            s.name = it.key();
-            s.sig = QStringLiteral("()");
-            _out.append(s);
-            continue;
-        }
-        for (const QJsonValue& value : overloads) {
-            const QJsonObject o = value.toObject();
-            QStringList sigParams, params;
-            for (const QJsonValue& pv : o.value(QStringLiteral("param")).toArray()) {
-                const QJsonObject p = pv.toObject();
-                const QString key = p.value(QStringLiteral("key")).toString();
-                const QString type = p.value(QStringLiteral("type")).toString();
-                QString part = key.endsWith(QStringLiteral("..."))
-                                   ? key
-                                   : (type.isEmpty() ? key : key + QStringLiteral(": ") + type);
-                if (p.value(QStringLiteral("optional")).toBool()) part = QLatin1Char('[') + part + QLatin1Char(']');
-                sigParams.append(part);
-                params.append(key.endsWith(QStringLiteral("...")) ? key.left(key.size() - 3) : key);
-            }
-            QString sig = QLatin1Char('(') + sigParams.join(QStringLiteral(", ")) + QLatin1Char(')');
-            const QString ret = o.value(QStringLiteral("ret")).toObject().value(QStringLiteral("type")).toString();
-            if (!ret.isEmpty()) sig += QStringLiteral(" → ") + ret;
-
-            Symbol s;
-            s.name = it.key();
-            s.sig = sig;
-            s.desc = cleanDesc(o.value(QStringLiteral("desc")).toString());
-            s.params = params;
-            _out.append(s);
-        }
-    }
-}
-
-void HintProvider::parseVariables(const QJsonObject& _root, QList<Symbol>& _out) {
-    const QJsonObject vars = _root.value(QStringLiteral("variables")).toObject();
-    for (auto it = vars.begin(); it != vars.end(); ++it) {
-        Symbol s;
-        s.name = it.key();
-        s.desc = cleanDesc(it.value().toObject().value(QStringLiteral("desc")).toString());
-        s.call = false;
-        _out.append(s);
-    }
-}
-
-void HintProvider::parseAreas(const QJsonObject& _root, Doc& _doc) {
-    const QJsonObject areas = _root.value(QStringLiteral("areas")).toObject();
-    for (auto it = areas.begin(); it != areas.end(); ++it) {
-        const QJsonObject area = it.value().toObject();
-        if (area.isEmpty()) continue;
-        QList<Symbol> symbols;
-        parseFunctions(area, symbols);
-        parseVariables(area, symbols);
-        if (it.key() == QLatin1String("*")) _doc.wildcard = std::move(symbols);
-        else _doc.areas.insert(it.key(), std::move(symbols));
-    }
-}
-
-void HintProvider::scanSource(const QString& _text, QList<Symbol>& _out) {
+void HintProvider::scanSource(const QString& _text, QList<doc::Entry>& _out) {
     static const QRegularExpression defRe(
         QStringLiteral("^\\s*def\\s+([A-Za-z_]\\w*)\\s*\\((.*)\\)"));
     static const QRegularExpression varRe(QStringLiteral("^\\s*var\\s+(.+)$"));
@@ -625,12 +559,25 @@ void HintProvider::scanSource(const QString& _text, QList<Symbol>& _out) {
         if (depth == 0) {
             const QRegularExpressionMatch dm = defRe.match(line);
             if (dm.hasMatch()) {
-                Symbol s;
-                s.name = dm.captured(1);
-                const QString params = dm.captured(2).trimmed();
-                s.sig = QLatin1Char('(') + params + QLatin1Char(')');
-                s.params = paramNames(params);
-                _out.append(s);
+                doc::Entry e;
+                e.name = dm.captured(1);
+                e.call = true;
+                doc::Overload ov;
+                for (const QString& rawP : splitTopLevel(dm.captured(2).trimmed(), QLatin1Char(','))) {
+                    const QString trimmed = rawP.trimmed();
+                    if (trimmed.isEmpty()) continue;
+                    doc::Param p;
+                    const int eq = trimmed.indexOf(QLatin1Char('='));
+                    if (eq >= 0) {
+                        p.key = trimmed.left(eq).trimmed();
+                        p.defaultVal = trimmed.mid(eq + 1).trimmed();
+                    } else {
+                        p.key = trimmed;
+                    }
+                    if (!p.key.isEmpty()) ov.params.append(std::move(p));
+                }
+                e.overloads.append(std::move(ov));
+                _out.append(std::move(e));
             } else {
                 const QRegularExpressionMatch vm = varRe.match(line);
                 if (vm.hasMatch()) {
@@ -642,10 +589,10 @@ void HintProvider::scanSource(const QString& _text, QList<Symbol>& _out) {
                         const int eq = part.indexOf(QLatin1Char('='));
                         if (eq >= 0) part = part.left(eq).trimmed();
                         if (!idRe.match(part).hasMatch()) continue;
-                        Symbol s;
-                        s.name = part;
-                        s.call = false;
-                        _out.append(s);
+                        doc::Entry e;
+                        e.name = part;
+                        e.call = false;
+                        _out.append(std::move(e));
                     }
                 }
             }

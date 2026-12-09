@@ -147,6 +147,68 @@ int main(int argc, char** argv) {
               "reload: cached complete");
     }
 
+    // DocModel: E2 enums, resolveEntry, HTML rendering, search text, call context
+    {
+        writeFile(root + "/link/rich.json",
+                  "{\"functions\":{"
+                  "\"imread\":[{\"desc\":\"read an image file\",\"param\":["
+                  "{\"key\":\"path\",\"type\":\"string\",\"desc\":\"file path\"},"
+                  "{\"key\":\"mode\",\"type\":\"string\",\"optional\":true,\"default\":\"color\","
+                  "\"desc\":\"color mode\",\"enum\":["
+                  "{\"value\":\"color\",\"desc\":\"BGR 3-channel\"},"
+                  "\"gray\",\"unchanged\"]}],"
+                  "\"ret\":{\"type\":\"image\",\"desc\":\"decoded image\"}}]}}");
+        HintProvider h;
+        h.setProject(root, {}, {});
+        const QString text = "link \"rich\" as cv;\n";
+        const doc::Entry* e = h.resolveEntry(text, root + "/s.axc", "cv", "imread");
+        check(e != nullptr && e->overloads.size() == 1, "doc: resolveEntry returns full entry");
+        check(e && e->overloads[0].params.size() == 2 && e->overloads[0].params[1].enums.size() == 3,
+              "doc: E2 enum parses both object and plain string");
+        check(e && e->overloads[0].params[1].enums[0].value == "color" &&
+                  e->overloads[0].params[1].enums[0].desc == "BGR 3-channel" &&
+                  e->overloads[0].params[1].enums[1].value == "gray",
+              "doc: E2 enum fields");
+        check(e && e->overloads[0].params[1].defaultVal == "\"color\"", "doc: default value preserved");
+        check(e && e->overloads[0].retType == "image" && e->overloads[0].retDesc == "decoded image",
+              "doc: ret preserved");
+
+        const QString detail = e ? doc::entryDetailHtml(*e) : QString();
+        check(detail.contains("BGR 3-channel") && detail.contains("decoded image") && detail.contains("unchanged"),
+              "doc: entryDetailHtml includes params, enums and ret");
+        const QString hover = e ? doc::hoverHtml({e}, "Fira Code", 11) : QString();
+        check(hover.contains("BGR 3-channel") && hover.contains("decoded image"),
+              "doc: hoverHtml includes params, enums and ret");
+        const QString sig = e ? doc::signatureHelpHtml(*e, 1, "Fira Code", 11) : QString();
+        check(sig.contains("#fabd2f") && sig.contains("BGR 3-channel"),
+              "doc: signatureHelpHtml highlights active param and shows enums");
+        const QString search = e ? doc::entrySearchText(*e) : QString();
+        check(search.contains("unchanged") && search.contains("bgr 3-channel"),
+              "doc: entrySearchText indexes enum values and descs");
+
+        const auto allOpts = e ? doc::enumOptionsFor(*e, 1) : QList<doc::EnumOption>{};
+        check(allOpts.size() == 3, "doc: enumOptionsFor returns all options");
+        const auto grOpts = e ? doc::enumOptionsFor(*e, 1, "gr") : QList<doc::EnumOption>{};
+        check(grOpts.size() == 1 && grOpts[0].value == "gray", "doc: enumOptionsFor prefix filter");
+
+        const auto c1 = doc::analyzeCallContext("cv.imread(\"a.png\", \"gr");
+        check(c1.valid && c1.chain == "cv" && c1.funcName == "imread" && c1.argIndex == 1 &&
+                  c1.inString && c1.stringPrefix == "gr",
+              "callctx: link call inside string arg");
+        const auto c2 = doc::analyzeCallContext("cv.resize(cv.imread(\"a,b\"), 640, 480, \"");
+        check(c2.valid && c2.chain == "cv" && c2.funcName == "resize" && c2.argIndex == 3 &&
+                  c2.inString && c2.stringPrefix.isEmpty(),
+              "callctx: nested call with comma inside string");
+        const auto c3 = doc::analyzeCallContext("$fs_open(\n  \"f.txt\",\n  \"r");
+        check(c3.valid && c3.chain.isEmpty() && c3.funcName == "$fs_open" && c3.argIndex == 1 &&
+                  c3.inString && c3.stringPrefix == "r",
+              "callctx: multiline builtin call");
+        const auto c4 = doc::analyzeCallContext("// cv.imread(\"a\", \"");
+        check(!c4.valid, "callctx: ignores line comment");
+        const auto c5 = doc::analyzeCallContext("cv.imread(\"a\"); x");
+        check(!c5.valid, "callctx: closed call is not active");
+    }
+
     QDir(root).removeRecursively();
     std::printf(failed ? "FAILED %d\n" : "ALL PASS\n", failed);
     return failed ? 1 : 0;

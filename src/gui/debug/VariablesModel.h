@@ -2,8 +2,10 @@
 #define AGUI_VARIABLESMODEL_H
 
 #include <QAbstractItemModel>
-#include <QVariantList>
+#include <QSet>
 #include <QString>
+#include <QStringList>
+#include <QVariantList>
 
 #include <memory>
 #include <vector>
@@ -19,9 +21,14 @@ public:
     // setRoot — clear and request the first page of _ref (the paused frame)
     // _request false when the caller has already asked for the first page
     void setRoot(const QString& _ref, bool _request = true);
+    QString rootRef() const;
     void clear();
     // apply — append one page of _ref's children; unknown or stale pages are ignored
-    void apply(const QString& _ref, quint64 _ofst, const QVariantList& _nodes, bool _more);
+    void apply(const QString& _ref, quint64 _ofst, quint64 _nextOfst, const QVariantList& _nodes,
+               bool _more);
+    void setWatchLimit(int _limit);
+    // setWatching — update check state for _ref without emitting watchToggled
+    void setWatching(const QString& _ref, bool _on);
 
     QModelIndex index(int _row, int _column, const QModelIndex& _parent) const override;
     QModelIndex parent(const QModelIndex& _child) const override;
@@ -38,6 +45,8 @@ public:
 signals:
     void snapshotRequested(const QString& _ref, quint64 _ofst);
     void watchToggled(const QString& _ref, const QString& _type, bool _on);
+    void watchLimitReached(int _limit);
+    void typesDiscovered(const QStringList& _types);
 
 private:
     struct node {
@@ -59,10 +68,11 @@ private:
     node* nodeOf(const QModelIndex& _index) const;
     node* find(const QString& _ref) const;
     int rowOf(const node* _n) const;
-    void clearWatching(node* _exception);
 
     std::unique_ptr<node> m_root;
-    QString m_watchRef;
+    QStringList m_watchRefs;
+    QSet<QString> m_seenTypes;
+    int m_watchLimit = 4;
 };
 
 #endif // AGUI_VARIABLESMODEL_H

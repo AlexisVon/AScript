@@ -1,12 +1,23 @@
-# AScript — 轻量 C++ 脚本语言 + IDE
+# AScript — 面向机器视觉与工业自动化的 Qt6 脚本 IDE
 
 [中文](README.md) | [English](README.en.md)
 
-AScript 是给原生 C++ 宿主的动态脚本层：**C++ 写高性能函数库，脚本在上层编排调用**。语言本身是图灵完备的——循环、递归（含尾调用优化）、动态容器、`eval` 代码级反射——执行在字节码 VM 上；运行时受 `engine_config` 的栈深（默认 1024 帧）、填充量与内存上界约束，宿主可按需放宽或收紧。
+AScript 是面向机器视觉与工业自动化的 Qt6 脚本 IDE 与调试器，同时是给原生 C++ 宿主的动态脚本层：**C++ 写高性能函数库，脚本在上层编排调用**。语言本身是图灵完备的——循环、递归（含尾调用优化）、动态容器、`eval` 代码级反射——执行在字节码 VM 上；运行时受 `engine_config` 的栈深（默认 1024 帧）、填充量与内存上界约束，宿主可按需放宽或收紧。
 
 引擎是**微内核**的：内核只保留语言本身（类型与转换、控制流、`@` 反射、`eval`、`here`、`yield`），**零扩展**起步——`$xxx` 没注册就是编译错误。IO、文件、系统、正则、线程这些能力全部由宿主注册；本项目随附 15 个核心扩展模块（编译进 `axc-core` 后注册）与 4 个可选的运行时 `link` 插件。
 
 自带命令行工具、Qt6 图形 IDE 与独立 runner 调试进程；脚本引擎由 [AlxLib](https://github.com/AlexisVon/AlxLib) 的 `alxscpt` 提供。CLI 的参数、帮助与错误信息为英文，GUI 与语言参考为中文。
+
+## 典型用途
+
+- **机器视觉**：`links/cv` 把 OpenCV 挂进脚本（`anyptr<cv::Mat>`），调试器变量树可直接预览图像与矩阵
+- **工业自动化**：`links/cip` 提供 EtherNet/IP（CIP）通信
+- **上位机/设备软件**：C++ 写高性能函数库，脚本负责编排与参数调整（`set_extend` / `link`）
+- **调试与排障**：独立 `axc-runner` 进程；断点（行/日志/条件）、单步、快照、多线程会话
+
+![AScript IDE：调试暂停、变量树与帧图像/边缘图双视图](doc/images/ide-debug.png)
+
+![AScript IDE：顶层作用域的完整变量树、图像/矩阵与 trace 视图](doc/images/ide-debug-root.png)
 
 ## 特性
 
@@ -128,12 +139,12 @@ tar -xzf ascript-1.0.0-linux-x64.tar.gz && cd ascript-1.0.0-linux-x64
 | Python 3 | 资源编译 |
 | OpenCV | 4.14（可选，仅 `cv` link） |
 
-AScript 链接 AlxLib 的共享库。先从 [AlxLib v1.5.0](https://github.com/AlexisVon/AlxLib/releases/tag/v1.5.0) 下载 Linux 共享库包（`-shared`），校验后解包到 `lib/alxlib/`：
+AScript 链接 AlxLib 的共享库。先从 [AlxLib v2.1.2](https://github.com/AlexisVon/AlxLib/releases/tag/v2.1.2) 下载 Linux 包，校验后解包到 `lib/alxlib/`：
 
 ```bash
-# 在仓库根目录，把共享库包与 .sha256 放到当前目录
-sha256sum -c AlxLib-1.5.0-linux-x64-*-shared.tar.gz.sha256
-tar -xzf AlxLib-1.5.0-linux-x64-*-shared.tar.gz -C lib/alxlib --strip-components=1
+# 在仓库根目录，把 AlxLib 包与 .sha256 放到当前目录
+sha256sum -c AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz.sha256
+tar -xzf AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz -C lib/alxlib --strip-components=1
 mkdir -p bin/alxlib && cp -a lib/alxlib/bin/. bin/alxlib/
 
 cmake -B build -DASCRIPT_OPT_LEVEL=2
@@ -319,10 +330,16 @@ bash test/cli/cv/run.sh        # 需要 -DBUILD_LINKS=ON 与 OpenCV
 
 AScript 是开发工具，不是沙箱。脚本可以经 `$sys_exec`、`$fs_*` 与 `link` 模块访问宿主机、文件系统与网络。需要把不可信代码关进受限环境时，使用 [AlxRun](https://github.com/AlexisVon/AlxRun)。
 
-### 相关项目
+## 相关项目
 
-- [AlxLib](https://github.com/AlexisVon/AlxLib) — 底层 C++ 库与 `alxscpt` 脚本引擎
-- [AlxRun](https://github.com/AlexisVon/AlxRun) — 同一语言的受限 MCP runner（无 shell、无网络、无子进程）
+四个仓库，一个引擎：
+
+| 仓库 | 定位 |
+|---|---|
+| **[AlxLib](https://github.com/AlexisVon/AlxLib)** | 底层基础设施库：基础类型、加密、压缩、网络、SQLite；其余仓库的上游源头 |
+| **[AlxScpt](https://github.com/AlexisVon/AlxScpt)** | 从 AlxLib 抽离的零外部依赖 C++11+ 引擎：单收口 `ascript.h`、内嵌 LZ4、`.axp` 字节码 + AES-256-GCM |
+| **[AlxRun](https://github.com/AlexisVon/AlxRun)** | 构建在 AlxScpt 上的编译期闭合 MCP 沙箱：无 shell、无网络、无子进程 |
+| **[AScript](https://github.com/AlexisVon/AScript)** | 同一语言的 Qt6 IDE 与调试器：机器视觉（OpenCV）与工业 PLC（CIP/EtherNet-IP） |
 
 ## 许可
 
