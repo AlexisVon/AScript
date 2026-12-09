@@ -1,0 +1,62 @@
+// T04: 引用反射 — remove (2.0.0: variables throw TypeError, container elements succeed)
+
+// 1. remove @x on variable -> TypeError
+var x = 42;
+var name = "x";
+var got_error = false;
+try {
+    remove @name;
+} catch (e) {
+    got_error = (e.what == "TypeError");
+    $io_print("T04.1 remove @x caught: ", e);
+}
+if (!got_error || x != 42) { $io_print("FAIL T04.1 - remove @var should throw TypeError"); throw("assert"); }
+$io_print("OK");
+
+// 2. remove @(expr) on variable -> TypeError
+var y = 99;
+var target = "y";
+got_error = false;
+try {
+    remove @(target);
+} catch (e) {
+    got_error = (e.what == "TypeError");
+    $io_print("T04.2 remove @(expr) caught: ", e);
+}
+if (!got_error || y != 99) { $io_print("FAIL T04.2 - remove @(var) should throw TypeError"); throw("assert"); }
+$io_print("OK");
+
+// 3. remove @nonexistent bare name -> TypeError
+var missing = "does_not_exist_xyz";
+got_error = false;
+try {
+    remove @missing;
+} catch (e) {
+    got_error = (e.what == "TypeError");
+}
+if (!got_error) { $io_print("FAIL T04.3 - remove @bare_missing should throw TypeError"); throw("assert"); }
+$io_print("T04.3 remove @nonexistent TypeError OK");
+
+// 4. remove @non_string -> TypeError
+var not_str = 123;
+var caught = false;
+try {
+    remove @not_str;
+    $io_print("ERROR: should have thrown TypeError for non-string remove target");
+} catch (e) {
+    caught = true;
+    $io_print("T04.4 non-string remove caught: ", e);
+}
+if (!caught) { $io_print("FAIL T04.4"); throw("assert"); }
+$io_print("OK");
+
+// 5. remove @p where p="ns.a.b" removes the nested container element
+var ns = map();
+ns.a = map();
+ns.a.b = 42;
+var p = "ns.a.b";
+var removed = remove @p;
+if (!removed || ns.a.b != null) { $io_print("FAIL T04.5 - remove @p should remove ns.a.b"); throw("assert"); }
+$io_print("T04.5 remove @p (dotted container) OK");
+
+$io_print("T04 all passed");

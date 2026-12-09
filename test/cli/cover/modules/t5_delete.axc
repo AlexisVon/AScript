@@ -1,0 +1,78 @@
+// ====== t5_delete.axc — Delete Tests ======
+
+var passed = 0;
+var failed = 0;
+
+def assert_eq(a, b, name) {
+    if (a == b) { passed = passed + 1; }
+    else { failed = failed + 1; $io_print("FAIL " + name + ": expected " + string(b) + " got " + string(a)); }
+}
+def assert_true(c, name) {
+    if (c) { passed = passed + 1; }
+    else { failed = failed + 1; $io_print("FAIL " + name + ": expected true"); }
+}
+
+// ── §6.1 remove variable -> TypeError (stack-scope lifetime) ──
+var del_x = 10;
+var caught = "";
+try { remove del_x; } catch (e) { caught = string(e.what); }
+assert_eq(caught, "TypeError", "6.1 remove variable -> TypeError");
+
+// ── §6.2 remove function -> TypeError ──
+def del_fn() { return 1; }
+var caught_fn = "";
+try { remove del_fn; } catch (e) { caught_fn = string(e.what); }
+assert_eq(caught_fn, "TypeError", "6.2 remove function -> TypeError");
+
+// ── §6.3 remove non-existent bare name -> TypeError ──
+var caught_none = "";
+try { remove nonexistent; } catch (e) { caught_none = string(e.what); }
+assert_eq(caught_none, "TypeError", "6.3 remove bare name -> TypeError");
+
+// ── §6.4 remove map key: d.key / d["k"] ──
+var mymap = map{"a": 1, "b": 2, "c": 3};
+remove mymap.a;
+assert_eq(mymap.a, null, "6.4a remove map key via dot");
+assert_eq(mymap.b, 2, "6.4b sibling key preserved after dot remove");
+remove mymap["c"];
+assert_eq(mymap.c, null, "6.4c remove map key via index");
+
+// ── §6.5 remove vec[-1] (pop_back) ──
+var myarr = vec[10, 20, 30];
+remove myarr[-1];
+assert_eq(myarr[0], 10, "6.5a vec[0] unchanged after pop_back");
+assert_eq(myarr[1], 20, "6.5b vec[1] preserved after pop_back");
+
+// ── §6.6 remove lst[-1] (pop_back), remove l[0] (pop_front) ──
+var l = lst[1, 2, 3, 4];
+remove l[-1];
+assert_eq(l[0], 1, "6.6a lst[0] after pop_back");
+remove l[0];
+assert_eq(l[0], 2, "6.6b lst[0] after pop_front");
+
+// ── §6.7 remove import/link alias -> TypeError; block-scoped re-import/re-link ──
+import "modules/modules/mod_a.axc" as delmod;
+assert_eq(delmod.x, 42, "6.7a import before remove");
+var rm_imp = "";
+try { remove delmod; } catch (e) { rm_imp = string(e.what); }
+assert_eq(rm_imp, "TypeError", "6.7b remove import alias -> TypeError");
+
+env(["../../../../../bin/link"]);
+link "base.so" as b;
+assert_eq(b.mt.abs(-5), 5, "6.7c link before remove");
+var rm_lnk = "";
+try { remove b; } catch (e) { rm_lnk = string(e.what); }
+assert_eq(rm_lnk, "TypeError", "6.7d remove link alias -> TypeError");
+
+// ── §6.8 block-scoped variable redeclaration ──
+{
+    var tmpvar = 111;
+    assert_eq(tmpvar, 111, "6.8a inner block var");
+}
+{
+    var tmpvar = 222;
+    assert_eq(tmpvar, 222, "6.8b next block var");
+}
+
+// ── Summary ──
+$io_print("--- t5_delete: " + string(passed) + " passed, " + string(failed) + " failed ---");
