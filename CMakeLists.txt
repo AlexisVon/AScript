@@ -168,7 +168,11 @@ if(BUILD_CLI)
     )
 
     if(CLI_STATIC)
-        target_link_libraries(axc-cli PRIVATE ${ALXLIB_LIB}/libalxscpt.a)
+        target_link_libraries(axc-cli PRIVATE
+            ${ALXLIB_LIB}/libalxscpt.a
+            ${ALXLIB_LIB}/libalxcore.a
+            ${ALXLIB_LIB}/libalxbase.a
+        )
         set_target_properties(axc-cli PROPERTIES
             BUILD_RPATH ""
             INSTALL_RPATH ""
