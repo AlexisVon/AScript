@@ -205,7 +205,8 @@ namespace proto {
     // make_snapshot_request — ask for a page of _ref's children while paused
     alx::varmap make_snapshot_request(const std::string& _ref, alx::uint_64 _limit = 0,
                                       alx::uint_64 _ofst = 0, alx::uint_64 _thread = 0,
-                                      alx::int_64 _id = 0);
+                                      alx::int_64 _id = 0, const std::string& _query = {},
+                                      const std::string& _type = {});
     // make_view_request — ask for the view payload of the value at _ref while paused
     alx::varmap make_view_request(const std::string& _ref, alx::uint_64 _thread = 0,
                                   alx::int_64 _id = 0);
@@ -214,7 +215,8 @@ namespace proto {
     alx::varmap make_stopped(const stop_info& _s);
     // make_snapshot — one page of a paused ref's children; _thread echoes the request
     alx::varmap make_snapshot(const std::string& _ref, alx::uint_64 _ofst, alx::uint_64 _thread,
-                              const std::vector<snapshot_node>& _nodes, bool _more);
+                              const std::vector<snapshot_node>& _nodes, bool _more,
+                              alx::uint_64 _next_ofst = 0, alx::int_64 _id = 0);
     // make_view — one view answer; _view is the link's opaque payload
     alx::varmap make_view(const std::string& _ref, bool _ok, const std::string& _error,
                           alx::variant&& _view, alx::uint_64 _thread = 0, alx::int_64 _id = 0);

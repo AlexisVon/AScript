@@ -6,6 +6,8 @@
 #include <QMap>
 #include <QWidget>
 
+#include "DocModel.h"
+
 class QLineEdit;
 class QShowEvent;
 class HintProvider;
@@ -18,7 +20,7 @@ namespace alx {
 }
 
 // LangRefDock — split language reference: chapter tree + rendered blocks, plus
-// a function manual generated from core::document() and a name/description filter.
+// a function manual and library docs unified on DocModel.
 class LangRefDock : public QWidget {
     Q_OBJECT
 
@@ -47,9 +49,9 @@ private:
     void buildFunctionTree(QTreeWidgetItem* _root);
     void renderChapter(int _index);
     void scrollToBlock(int _block);
+    void renderLibrary(int _kind, const QString& _path);
     void renderFunction(const QString& _key);
     void renderModule(const QString& _module);
-    void renderLibrary(int _kind, const QString& _path);
     void filterTree(const QString& _text);
     QTreeWidgetItem* firstVisibleFunction(QTreeWidgetItem* _item) const;
     void activateItem(QTreeWidgetItem* _item);
@@ -61,11 +63,12 @@ private:
     QTreeWidgetItem* m_libRoot = nullptr;
     const alx::json_array* m_blocks = nullptr;
     QList<Chapter> m_chapters;
-    QMap<QString, QStringList> m_modules; // module -> bare keys, functions then defines
+    QMap<QString, QList<doc::Entry>> m_modules; // module -> entries, functions then defines
     QHash<QString, QString> m_funcHtml; // bare key -> detail page
     QHash<QString, QString> m_funcText; // bare key -> lowercase search text
-    QHash<QString, QString> m_funcSig; // bare key -> first-overload signature
-    QHash<QString, QString> m_funcDesc; // bare key -> first-overload description
+    QList<QString> m_libSymHtml; // KLibSymbol id -> detail page
+    QList<QString> m_libSymText; // KLibSymbol id -> lowercase search text
+    QList<QString> m_libAreaHtml; // KLibArea id -> area overview page
     bool m_built = false;
 };
 

@@ -65,6 +65,7 @@ public:
     static QString runnerPath(); // axc-runner binary; default <appdir>/axc-runner
     static bool debugOnRun(); // debug mode by default; until the breakpoint store drives it
     static bool multiThreadDebug(); // debug child engines created by $thd_create
+    static int debugViewLimit(); // max concurrent debug view docks (1..9), default 4
     static alx::uint_32 runWallMs(); // watchdog budget per run; 0 = unlimited
     static alx::uint_64 runMemBytes(); // address-space cap per runner; 0 = unlimited
     static alx::uint_64 runFrameMs(); // display frame interval [ms]; 0 = no time framing
@@ -81,6 +82,7 @@ public:
     static void setRunLogFile(bool _on);
     static void setDebugOnRun(bool _on);
     static void setMultiThreadDebug(bool _on);
+    static void setDebugViewLimit(int _limit);
     static int logKeepDays(); // session logs older than this are pruned; 0 = keep all
     static void setLogKeepDays(int _days);
 

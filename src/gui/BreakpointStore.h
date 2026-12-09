@@ -28,6 +28,8 @@ public:
     // toggle — add or remove one row; true when it is now set
     bool toggle(const QString& _path, int _line);
     void remove(const QString& _path, int _line);
+    // relocate — remap _path's rows via old→new (omitted rows are removed); true when changed
+    bool relocate(const QString& _path, const QMap<int, int>& _oldToNew);
     void clearAll();
     bool isEnabled(const QString& _path, int _line) const;
     void setEnabled(const QString& _path, int _line, bool _on);

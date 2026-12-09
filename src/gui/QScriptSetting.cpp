@@ -253,12 +253,26 @@ void QScriptSetting::buildPages() {
     m_mtDebug = new QCheckBox(runPage);
     m_mtDebug->setToolTip("仅调试运行生效");
     runForm->addRow("多线程调试", m_mtDebug);
-    m_logKeep = new QSpinBox(runPage);
+    m_viewLimit = new QSpinBox(runPage);
+    m_viewLimit->setFixedHeight(24);
+    m_viewLimit->setRange(1, 9);
+    m_viewLimit->setSuffix(" 个");
+    runForm->addRow("视图窗口上限", m_viewLimit);
+    auto* logKeepRow = new QWidget(runPage);
+    auto* logKeepLay = new QHBoxLayout(logKeepRow);
+    logKeepLay->setContentsMargins(0, 0, 0, 0);
+    logKeepLay->setSpacing(6);
+    m_logKeep = new QSpinBox(logKeepRow);
     m_logKeep->setFixedHeight(24);
     m_logKeep->setRange(0, 365);
     m_logKeep->setSuffix(" 天");
     m_logKeep->setSpecialValueText("不清理");
-    runForm->addRow("会话日志保留", m_logKeep);
+    auto* clearLogBtn = new QPushButton("立即清理", logKeepRow);
+    clearLogBtn->setFixedHeight(24);
+    connect(clearLogBtn, &QPushButton::clicked, this, &QScriptSetting::clearLogsRequested);
+    logKeepLay->addWidget(m_logKeep, 1);
+    logKeepLay->addWidget(clearLogBtn);
+    runForm->addRow("会话日志保留", logKeepRow);
 
     auto toggle_row = [runPage](QCheckBox*& _on, QSpinBox*& _spin, int _lo, int _hi,
                                 const QString& _suffix, int _step) {
@@ -361,6 +375,7 @@ void QScriptSetting::loadValues() {
     m_runMem->setValue(static_cast<int>(Settings::runMemBytes() / (1024ull * 1024ull)));
     m_debugOn->setChecked(Settings::debugOnRun());
     m_mtDebug->setChecked(Settings::multiThreadDebug());
+    m_viewLimit->setValue(Settings::debugViewLimit());
     m_logKeep->setValue(Settings::logKeepDays());
     const alx::uint_64 frame_ms = Settings::runFrameMs();
     m_frameMsOn->setChecked(frame_ms != 0);
@@ -409,6 +424,7 @@ void QScriptSetting::saveValues() {
     Settings::setRunMemBytes(static_cast<alx::uint_64>(m_runMem->value()) * 1024ull * 1024ull);
     Settings::setDebugOnRun(m_debugOn->isChecked());
     Settings::setMultiThreadDebug(m_mtDebug->isChecked());
+    Settings::setDebugViewLimit(m_viewLimit->value());
     Settings::setLogKeepDays(m_logKeep->value());
     Settings::setRunFrameMs(m_frameMsOn->isChecked() ? static_cast<alx::uint_64>(m_frameMs->value()) : 0);
     Settings::setRunFrameBytes(m_frameBytesOn->isChecked()
@@ -464,6 +480,7 @@ void QScriptSetting::resetAll() {
     m_runMem->setValue(0);
     m_debugOn->setChecked(false);
     m_mtDebug->setChecked(false);
+    m_viewLimit->setValue(4);
     m_logKeep->setValue(7);
     m_frameMsOn->setChecked(true);
     m_frameMs->setValue(static_cast<int>(proto::config::kFrameMsDefault));

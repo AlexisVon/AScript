@@ -1,5 +1,6 @@
 #include "ViewDock.h"
 
+#include <QCloseEvent>
 #include <QColor>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
@@ -198,6 +199,16 @@ ViewDock::ViewDock(QWidget* _parent)
     clear_view();
 }
 
+void ViewDock::set_ref(const QString& _ref) {
+    if (_ref.isEmpty()) {
+        setWindowTitle(tr("视图"));
+        return;
+    }
+    const int slash = _ref.lastIndexOf(QLatin1Char('/'));
+    const QString name = slash >= 0 ? _ref.mid(slash + 1) : _ref;
+    setWindowTitle(tr("视图: %1").arg(name.isEmpty() ? _ref : name));
+}
+
 void ViewDock::clear_view() {
     m_caption->clear();
     m_canvas->clear_image();
@@ -263,6 +274,11 @@ void ViewDock::show_view(const QString& _ref, const QString& _type, const QVaria
     m_canvas->set_image(image);
     m_pixel->clear();
     m_stack->setCurrentWidget(m_canvas);
+}
+
+void ViewDock::closeEvent(QCloseEvent* _ev) {
+    emit userClosed();
+    QDockWidget::closeEvent(_ev);
 }
 
 QString ViewDock::caption(const QString& _ref, const QString& _type, const QVariantMap& _view) const {

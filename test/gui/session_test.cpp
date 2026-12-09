@@ -226,7 +226,8 @@ namespace {
         QObject::connect(&_s, &Session::breakpointFrames,
                          [&_d](const QVariantList& _frames) { _d.frames = _frames; });
         QObject::connect(&_s, &Session::snapshotReady,
-                         [&_d, &_s](const QString& _ref, quint64 _ofst, const QVariantList& _nodes, bool) {
+                         [&_d, &_s](const QString& _ref, quint64 _ofst, quint64,
+                                    const QVariantList& _nodes, bool) {
                              if (_ofst == 0 && _ref == _s.snapshot_ref()) {
                                  _d.root = _nodes;
                                  _d.have_root = true;
@@ -368,15 +369,30 @@ namespace {
         watch_debug(s, d);
         QVariantList root_nodes;
         QVariantList map_nodes;
+        QVariantList vec_nodes;
+        quint64 vec_next = 0;
+        bool vec_more = true;
+        int vec_replies = 0;
         QObject::connect(&s, &Session::snapshotReady,
-                         [&](const QString& _ref, quint64, const QVariantList& _nodes, bool) {
+                         [&](const QString& _ref, quint64, quint64 _nextOfst,
+                             const QVariantList& _nodes, bool _more) {
                              if (_ref == QLatin1String("root")) root_nodes = _nodes;
                              if (_ref == QLatin1String("root/m")) map_nodes = _nodes;
+                             if (_ref == QLatin1String("root/arr")) {
+                                 vec_nodes = _nodes;
+                                 vec_next = _nextOfst;
+                                 vec_more = _more;
+                                 ++vec_replies;
+                             }
                          });
         s.setRunnerPath(_runner);
-        s.set_breakpoints({{"buf:run", 3, true}});
-        check(s.run("var m = map{\"a\": 1, \"b\": 2};\nvar n = 3;\n$io_print(string(m[\"a\"]));", QString(),
-                    QDir::currentPath(), true),
+        s.set_breakpoints({{"buf:run", 6, true}});
+        check(s.run("var m = map{\"a\": 1, \"b\": \"hi\"};\nvar arr = [];\n"
+                    "for (var i = 0; i < 250; i = i + 1) { $vec_insert(arr, i, i == 230 ? \"needle\" : i); }\n"
+                    "var n = 3;\n"
+                    "$io_print(string(m[\"a\"]));\n"
+                    "$io_print(\"\");",
+                    QString(), QDir::currentPath(), true),
               "debug session starts");
         check(wait_until([&] { return d.stops == 1 && !root_nodes.isEmpty(); }, 10000), "root snapshot arrives");
 
@@ -395,6 +411,26 @@ namespace {
         names.sort();
         check(names == QStringList({QStringLiteral("a"), QStringLiteral("b")}), "map keys are a and b");
 
+        // filter past the 200-item default page: type=="string" hits index 230 in one scan
+        s.set_snapshot_filter(QString(), QStringLiteral("string"));
+        s.request_snapshot(QStringLiteral("root/arr"), 0);
+        check(wait_until([&] { return vec_replies == 1; }, 10000), "filtered array page arrives");
+        check(vec_nodes.size() == 1, "type filter finds single string item");
+        check(!vec_nodes.isEmpty() &&
+                  vec_nodes.first().toMap().value(QStringLiteral("name")) == QLatin1String("[230]"),
+              "type filter crosses 200-item page boundary");
+        check(vec_next == 250 && !vec_more, "nextOfst advances to end of array");
+
+        // name filter on map: "B" (case-insensitive) matches key "b"
+        map_nodes.clear();
+        s.set_snapshot_filter(QStringLiteral("B"), QString());
+        s.request_snapshot(QStringLiteral("root/m"), 0);
+        check(wait_until([&] { return map_nodes.size() == 1; }, 10000), "name-filtered map arrives");
+        check(!map_nodes.isEmpty() &&
+                  map_nodes.first().toMap().value(QStringLiteral("name")) == QLatin1String("b"),
+              "name filter matches case-insensitively");
+        s.set_snapshot_filter(QString(), QString());
+
         s.continue_run();
         check(wait_finished(s, 10000), "snapshot run finishes");
         check(r.output == "1", "snapshot run output");
@@ -412,42 +448,77 @@ namespace {
         debug_rec d;
         watch(s, r);
         watch_debug(s, d);
-        QVariantMap view;
-        QString view_ref;
-        QString view_error;
-        bool view_ok = false;
+        QHash<QString, QVariantMap> views;
+        QHash<QString, QString> view_errors;
+        QHash<QString, bool> view_ok;
+        QVariantList handle_nodes;
+        int handle_replies = 0;
+        QObject::connect(&s, &Session::snapshotReady,
+                         [&](const QString& _ref, quint64, quint64, const QVariantList& _nodes, bool) {
+                             if (_ref == QLatin1String("root")) {
+                                 handle_nodes = _nodes;
+                                 ++handle_replies;
+                             }
+                         });
         QObject::connect(&s, &Session::viewReady,
                          [&](const QString& _ref, bool _ok, const QString& _error, const QVariantMap& _v) {
-                             view_ref = _ref;
-                             view_ok = _ok;
-                             view_error = _error;
-                             view = _v;
+                             view_ok[_ref] = _ok;
+                             view_errors[_ref] = _error;
+                             views[_ref] = _v;
                          });
         s.setRunnerPath(_runner);
-        s.set_breakpoints({{"buf:run", 4, true}});
+        s.set_breakpoints({{"buf:run", 5, true}});
         check(s.run("link \"bin/links/cv\" as cv;\nvar m = cv.create(32, 16, \"8uc3\", 0x00FF00);\n"
+                    "var m2 = cv.create(16, 8, \"8uc1\", 0x80);\n"
                     "var x = 7;\n$io_print(\"ok\");",
                     QString(), QDir::currentPath(), true),
               "view session starts");
         check(wait_until([&] { return d.stops == 1; }, 10000), "view stop arrives");
 
+        // @handle filter must return cv::Mat handles and exclude non-handles
+        const int prev_replies = handle_replies;
+        s.set_snapshot_filter(QString(), QStringLiteral("@handle"));
+        s.request_snapshot(QStringLiteral("root"), 0);
+        check(wait_until([&] { return handle_replies > prev_replies; }, 10000),
+              "handle-filtered snapshot arrives");
+        QStringList handle_names;
+        for (const auto& nv : handle_nodes)
+            handle_names << nv.toMap().value(QStringLiteral("name")).toString();
+        handle_names.sort();
+        check(handle_names == QStringList({QStringLiteral("m"), QStringLiteral("m2")}),
+              "handle filter lists cv::Mat handles");
+        s.set_snapshot_filter(QString(), QString());
+
+        // two concurrent requests in the same stop wave must both land
         s.request_view(QStringLiteral("root/m"));
-        check(wait_until([&] { return view_ok || !view_error.isEmpty(); }, 10000), "view answer arrives");
-        check(view_ref == QLatin1String("root/m"), "view ref echoes");
-        check(view_ok, "view ok");
+        s.request_view(QStringLiteral("root/m2"));
+        check(wait_until(
+                  [&] {
+                      return view_ok.contains(QStringLiteral("root/m")) &&
+                             view_ok.contains(QStringLiteral("root/m2"));
+                  },
+                  10000),
+              "concurrent view answers arrive");
+        check(view_ok.value(QStringLiteral("root/m")), "view m ok");
+        check(view_ok.value(QStringLiteral("root/m2")), "view m2 ok");
+        const QVariantMap view = views.value(QStringLiteral("root/m"));
         check(view.value(QStringLiteral("kind")).toString() == QLatin1String("image"),
               "view kind is image");
         check(view.value(QStringLiteral("format")).toString() == QLatin1String("bmp"),
               "view format is bmp");
         const QByteArray bmp = view.value(QStringLiteral("data")).toByteArray();
         check(bmp.size() > 2 && bmp.at(0) == 'B' && bmp.at(1) == 'M', "view data is a BMP");
+        const QVariantMap view2 = views.value(QStringLiteral("root/m2"));
+        check(view2.value(QStringLiteral("srcWidth")).toInt() == 16 &&
+                  view2.value(QStringLiteral("srcHeight")).toInt() == 8,
+              "second view matches m2 dimensions");
 
-        view_ok = false;
-        view_error.clear();
         s.request_view(QStringLiteral("root/nope"));
-        check(wait_until([&] { return !view_ok && !view_error.isEmpty(); }, 10000),
+        check(wait_until([&] { return view_ok.contains(QStringLiteral("root/nope")); }, 10000),
               "missing ref fails");
-        check(view_error.contains(QLatin1String("does not resolve")), "missing ref names the failure");
+        check(!view_ok.value(QStringLiteral("root/nope")), "missing ref ok is false");
+        check(view_errors.value(QStringLiteral("root/nope")).contains(QLatin1String("does not resolve")),
+              "missing ref names the failure");
 
         s.continue_run();
         check(wait_finished(s, 10000), "view run finishes");
@@ -473,7 +544,7 @@ namespace {
         watch_debug(s, d);
         QVariantList modules;
         QObject::connect(&s, &Session::snapshotReady,
-                         [&](const QString& _ref, quint64, const QVariantList& _nodes, bool) {
+                         [&](const QString& _ref, quint64, quint64, const QVariantList& _nodes, bool) {
                              if (_ref == QLatin1String("modules")) modules = _nodes;
                          });
         s.setRunnerPath(_runner);

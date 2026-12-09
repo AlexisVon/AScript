@@ -55,3 +55,58 @@ try {
 } catch (e) {
     $io_print("convert: %1\n", e.what);
 }
+
+try {
+    cv.blur(img, [3]);
+} catch (e) {
+    $io_print("blur_vec: %1\n", e.what);
+}
+
+try {
+    cv.gaussian_blur(img, [4, 3], 1.0);
+} catch (e) {
+    $io_print("gblur_even: %1\n", e.what);
+}
+
+try {
+    cv.gaussian_blur(img, [3, 0], [0.0, 0.0]);
+} catch (e) {
+    $io_print("gblur_zero: %1\n", e.what);
+}
+
+try {
+    cv.erode(img, [3, 1], 0);
+} catch (e) {
+    $io_print("erode_iter: %1\n", e.what);
+}
+
+try {
+    cv.erode(img, [3, 1], 1, "triangle");
+} catch (e) {
+    $io_print("erode_shape: %1\n", e.what);
+}
+
+try {
+    var k = cv.create(3, 3, "8u", 0xFFFFFF);
+    cv.dilate(img, k, 1, "rect");
+} catch (e) {
+    $io_print("dilate_custom_shape: %1\n", e.what);
+}
+
+try {
+    cv.get_pixel(img, 8, 0);
+} catch (e) {
+    $io_print("get_pixel_oob: %1\n", e.what);
+}
+
+try {
+    cv.set_pixel(img, 0, 0, [1, 2]);
+} catch (e) {
+    $io_print("set_pixel_cn: %1\n", e.what);
+}
+
+try {
+    cv.map_point(img, 0, 0);
+} catch (e) {
+    $io_print("map_point_type: %1\n", e.what);
+}

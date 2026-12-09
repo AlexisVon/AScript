@@ -15,9 +15,12 @@ QT_END_NAMESPACE
 
 class QAction;
 class QCloseEvent;
+class QComboBox;
 class QDragEnterEvent;
 class QDropEvent;
+class QLineEdit;
 class QShowEvent;
+class QTimer;
 class LangRefDock;
 class ViewDock;
 class QToolButton;
@@ -98,6 +101,18 @@ private:
     void applyPauseState(bool _paused); // pause button: checked + play/pause icon + tooltip
     void resetSkipTrap();
     void openCompilePanel(const QString& _selectedFile, bool _treeFirst); // ax/axc compile dialog
+    static constexpr int kMaxViewSlots = 9;
+    struct ViewSlot {
+        QString ref;
+        QString type;
+        ViewDock* dock = nullptr;
+    };
+    ViewSlot* findViewSlot(const QString& _ref);
+    void openViewSlot(const QString& _ref, const QString& _type);
+    void closeViewSlot(const QString& _ref, bool _uncheckModel);
+    void clearViewSlots();
+    void applyVarFilter();
+    void updateVarTypes(const QStringList& _types);
     void formatCurrent(); // engine prtfmt on the current doc
     void gotoLineDialog(); // Ctrl+G / click status bar row/col
     void openSearchInFiles(); // Ctrl+Shift+F → output dock search tab
@@ -107,6 +122,7 @@ private:
     void applySettingsFromConfig(); // settingsApplied — refresh fonts + action shortcuts
     void restoreLayout(); // window geometry only — docks wait for a file/folder
     void applyDockLayout(); // restore the saved dock layout once, on first open
+    void resetDockLayout(); // restore every dock (including view slots) to initial state
     void saveLayout();
     bool scanAx(const QString& _dir); // activate the sole root .ax of the opened dir
     bool activateProject(const QString& _axPath, bool _openMain);
@@ -152,17 +168,17 @@ private:
     QList<QAction*> m_stepActions;
     QAction* m_interruptAction = nullptr;
     bool m_paused = false; // breakpoint hit, F5 resumes
-    bool m_watching = false; // the view switch is on
-    QString m_watchRef; // watched value ref
-    QString m_watchType; // watched value type
     enum class scope { none,
                        frame,
                        module };
     scope m_scope = scope::none;
     QLabel* m_scopeLabel = nullptr; // debug pane: current variable scope
+    QLineEdit* m_varSearch = nullptr; // debug pane: variable name filter
+    QComboBox* m_varType = nullptr; // debug pane: variable type filter
+    QTimer* m_varFilterTimer = nullptr; // debounce filter edits
     QTreeView* m_debugVars = nullptr; // debug dock: lazy variable tree
     VariablesModel* m_varsModel = nullptr;
-    ViewDock* m_viewDock = nullptr; // anyptr view dock (image page first)
+    QList<ViewSlot> m_viewSlots; // fixed pool of kMaxViewSlots reusable view docks
     QTreeWidget* m_debugStack = nullptr; // call stack, innermost first
     QTreeWidget* m_debugTree = nullptr; // ent/link module tree
     QTreeWidget* m_threadTree = nullptr; // paused threads, main as the root
@@ -191,6 +207,7 @@ private:
                           Project };
     WorkMode m_mode = WorkMode::None;
     bool m_dockLayoutApplied = false; // docks restored (and safe to overwrite on exit)
+    QByteArray m_defaultDockState; // initial dock layout captured before any restoreState
     QString m_dir; // opened folder (empty = single-file mode)
     QString m_projectName; // current project display name
     QString m_startupAx; // current project .ax (empty = none)

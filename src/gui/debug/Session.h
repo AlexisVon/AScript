@@ -41,6 +41,8 @@ public:
     void run_to_line(const QString& _path, int _row);
     // request_snapshot — ask for a page of _ref's children while paused
     void request_snapshot(const QString& _ref, quint64 _ofst = 0);
+    // set_snapshot_filter — name substring and type filter applied to variable snapshots
+    void set_snapshot_filter(const QString& _query, const QString& _type);
     // request_view — ask for the view payload of the value at _ref while paused
     void request_view(const QString& _ref);
     // push_breakpoints — replace one file's breakpoints on a live debug runner
@@ -95,7 +97,8 @@ signals:
     void consoleReady();
     void breakpointHit(const QString& _file, int _row, int _col);
     void breakpointFrames(const QVariantList& _frames);
-    void snapshotReady(const QString& _ref, quint64 _ofst, const QVariantList& _nodes, bool _more);
+    void snapshotReady(const QString& _ref, quint64 _ofst, quint64 _nextOfst, const QVariantList& _nodes,
+                       bool _more);
     void viewReady(const QString& _ref, bool _ok, const QString& _error, const QVariantMap& _view);
     void logPathChanged(const QString& _path); // session log of the new run; empty when logging is off
     // threadsChanged — one stop wave's captured threads; _known counts live engines
@@ -123,7 +126,7 @@ private:
     QVariantList thread_list() const;
     QVariantList frames_list(const std::vector<proto::stack_frame>& _frames) const;
     void reset_wave();
-    void on_snapshot(const alx::varmap& _payload);
+    void on_snapshot(const alx::varmap& _payload, alx::int_64 _id);
     void on_view(const alx::varmap& _payload, alx::int_64 _id);
     void on_exited(int _code, bool _signaled, int _signal, const QString& _stderrTail);
     void finish(bool _ok, const QString& _message);
@@ -144,7 +147,11 @@ private:
     bool m_announced = false;
     bool m_multi_thread = false;
     QString m_snapshot_ref;
+    QString m_snap_query;
+    QString m_snap_type;
+    alx::int_64 m_snap_gen = 1;
     alx::int_64 m_view_seq = 0;
+    QHash<QString, alx::int_64> m_view_seqs; // latest request id per ref in the current focus
     RunnerProcess::run_options m_run_options;
     QString m_trace_path;
     QString m_logPath;

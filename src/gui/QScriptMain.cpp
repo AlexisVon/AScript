@@ -31,6 +31,7 @@
 #include <QBrush>
 #include <QCloseEvent>
 #include <QColor>
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QDockWidget>
 #include <QDir>
@@ -79,6 +80,7 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -283,6 +285,38 @@ QScriptMain::QScriptMain(QWidget* parent)
     m_varsModel = new VariablesModel(this);
     m_scopeLabel = new QLabel(QStringLiteral("作用域: -"));
     m_scopeLabel->setObjectName(QStringLiteral("scopeLabel"));
+    m_varSearch = new QLineEdit;
+    m_varSearch->setPlaceholderText(QStringLiteral("搜索变量名…"));
+    m_varSearch->setClearButtonEnabled(true);
+    m_varSearch->setFixedHeight(22);
+    m_varType = new QComboBox;
+    m_varType->setEditable(true);
+    m_varType->setInsertPolicy(QComboBox::NoInsert);
+    m_varType->setFixedHeight(22);
+    m_varType->setMinimumWidth(96);
+    m_varType->addItem(QStringLiteral("全部类型"), QString());
+    m_varType->addItem(QStringLiteral("可视图句柄"), QStringLiteral("@handle"));
+    m_varType->setToolTip(QStringLiteral("按类型过滤（可下拉选择或直接输入类型名，如 cv::Mat）"));
+    m_varFilterTimer = new QTimer(this);
+    m_varFilterTimer->setSingleShot(true);
+    m_varFilterTimer->setInterval(200);
+    connect(m_varFilterTimer, &QTimer::timeout, this, &QScriptMain::applyVarFilter);
+    connect(m_varSearch, &QLineEdit::textChanged, this, [this] { m_varFilterTimer->start(); });
+    connect(m_varSearch, &QLineEdit::returnPressed, this, [this] {
+        m_varFilterTimer->stop();
+        applyVarFilter();
+    });
+    connect(m_varType, &QComboBox::editTextChanged, this, [this] { m_varFilterTimer->start(); });
+    connect(m_varType, QOverload<int>::of(&QComboBox::activated), this, [this] {
+        m_varFilterTimer->stop();
+        applyVarFilter();
+    });
+    auto* varFilterRow = new QHBoxLayout;
+    varFilterRow->setContentsMargins(0, 0, 0, 0);
+    varFilterRow->setSpacing(4);
+    varFilterRow->addWidget(m_varSearch, 1);
+    varFilterRow->addWidget(m_varType);
+
     m_debugVars = new QTreeView;
     m_debugVars->setModel(m_varsModel);
     m_debugVars->setRootIsDecorated(true);
@@ -298,6 +332,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     varsLay->setContentsMargins(0, 0, 0, 0);
     varsLay->setSpacing(2);
     varsLay->addWidget(m_scopeLabel);
+    varsLay->addLayout(varFilterRow);
     varsLay->addWidget(m_debugVars);
 
     m_debugStack = new QTreeWidget;
@@ -465,10 +500,20 @@ QScriptMain::QScriptMain(QWidget* parent)
     debugLay->setContentsMargins(0, 0, 0, 0);
     debugLay->addWidget(debugSplit);
 
-    m_viewDock = new ViewDock(this);
-    addDockWidget(Qt::RightDockWidgetArea, m_viewDock);
-    m_viewDock->hide();
-    applySettingsFromConfig(); // output font size for log/debug panes
+    m_viewSlots.reserve(kMaxViewSlots);
+    for (int i = 0; i < kMaxViewSlots; ++i) {
+        auto* dock = new ViewDock(this);
+        dock->setObjectName(QStringLiteral("dockView_%1").arg(i));
+        addDockWidget(Qt::RightDockWidgetArea, dock);
+        if (i > 0) tabifyDockWidget(m_viewSlots[0].dock, dock);
+        dock->hide();
+        connect(dock, &ViewDock::userClosed, this, [this, i] {
+            if (i < m_viewSlots.size() && !m_viewSlots[i].ref.isEmpty())
+                closeViewSlot(m_viewSlots[i].ref, true);
+        });
+        m_viewSlots.append({QString(), QString(), dock});
+    }
+    applySettingsFromConfig(); // output font size for log/debug panes + view limit
 
     m_worker = new EngineObject(this);
     connect(m_worker, &EngineObject::outputText, m_terminal, &UiTerminal::append);
@@ -484,23 +529,22 @@ QScriptMain::QScriptMain(QWidget* parent)
     connect(m_varsModel, &VariablesModel::snapshotRequested, m_worker, &EngineObject::requestSnapshot);
     connect(m_varsModel, &VariablesModel::watchToggled, this,
             [this](const QString& _ref, const QString& _type, bool _on) {
-                m_watching = _on;
-                m_watchRef = _on ? _ref : QString();
-                m_watchType = _on ? _type : QString();
                 if (!_on) {
-                    m_viewDock->clear_view();
-                    m_viewDock->hide();
+                    closeViewSlot(_ref, false);
                     return;
                 }
-                m_viewDock->show();
-                m_viewDock->raise();
-                m_worker->requestView(_ref);
+                openViewSlot(_ref, _type);
             });
+    connect(m_varsModel, &VariablesModel::watchLimitReached, this, [this](int _limit) {
+        logSys(QStringLiteral("已达视图窗口上限 (%1 个)").arg(_limit));
+    });
+    connect(m_varsModel, &VariablesModel::typesDiscovered, this, &QScriptMain::updateVarTypes);
     connect(m_worker, &EngineObject::viewReady, this,
             [this](const QString& _ref, bool _ok, const QString& _error, const QVariantMap& _view) {
-                if (!m_watching || _ref != m_watchRef) return;
-                if (_ok) m_viewDock->show_view(_ref, m_watchType, _view);
-                else m_viewDock->show_failure(_ref, m_watchType, _error);
+                ViewSlot* slot = findViewSlot(_ref);
+                if (!slot || !slot->dock) return;
+                if (_ok) slot->dock->show_view(_ref, slot->type, _view);
+                else slot->dock->show_failure(_ref, slot->type, _error);
             });
     connect(m_worker, &EngineObject::consoleReady, this, [this] {
         m_consoleActive = true;
@@ -512,12 +556,13 @@ QScriptMain::QScriptMain(QWidget* parent)
         logSys(QStringLiteral("控制台已连接（长活进程）"));
     });
     connect(m_worker, &EngineObject::snapshotReady,
-            [this](const QString& _ref, quint64 _ofst, const QVariantList& _nodes, bool _more) {
+            [this](const QString& _ref, quint64 _ofst, quint64 _nextOfst, const QVariantList& _nodes,
+                   bool _more) {
                 if (_ref == QLatin1String("modules")) {
                     fillModuleList(_nodes);
                     return;
                 }
-                m_varsModel->apply(_ref, _ofst, _nodes, _more);
+                m_varsModel->apply(_ref, _ofst, _nextOfst, _nodes, _more);
             });
     connect(m_worker, &EngineObject::inputRequested, this, [this] {
         m_terminal->append(">>> ");
@@ -565,13 +610,8 @@ QScriptMain::QScriptMain(QWidget* parent)
         m_runToCursorAction->setEnabled(false);
         setStepActionsEnabled(false);
         m_varsModel->clear();
-        m_watching = false;
-        m_watchRef.clear();
-        m_watchType.clear();
-        if (m_viewDock) {
-            m_viewDock->clear_view();
-            m_viewDock->hide();
-        }
+        updateVarTypes({});
+        clearViewSlots();
         m_debugStack->clear();
         m_debugTree->clear();
         m_threadTree->clear();
@@ -602,7 +642,8 @@ QScriptMain::QScriptMain(QWidget* parent)
             m_scope = scope::frame;
         }
         m_worker->requestSnapshot(QStringLiteral("modules"));
-        if (m_watching && !m_watchRef.isEmpty()) m_worker->requestView(m_watchRef);
+        for (const auto& slot : m_viewSlots)
+            if (!slot.ref.isEmpty()) m_worker->requestView(slot.ref);
     });
     connect(m_worker, &EngineObject::threadsChanged, this,
             [this](const QVariantList& _threads, quint64 _stop, int _known, int _captured) {
@@ -708,6 +749,13 @@ QScriptMain::QScriptMain(QWidget* parent)
         m_worker->syncBreakpoints(_path);
         logSys(QStringLiteral("%1断点 %2:%3").arg(on ? QStringLiteral("设置") : QStringLiteral("删除"), QFileInfo(_path).fileName()).arg(_row));
     });
+    connect(m_editorArea, &EditorArea::breakpointsRelocated, this,
+            [this](const QString& _path, const QMap<int, int>& _oldToNew) {
+                if (_path.isEmpty()) return;
+                if (!BreakpointStore::instance().relocate(_path, _oldToNew)) return;
+                refreshBreakpointList();
+                m_worker->syncBreakpoints(_path);
+            });
     connect(m_editorArea, &EditorArea::runRequested, this, [this] { runCurrent(false); });
     connect(m_editorArea, &EditorArea::astRequested, this, &QScriptMain::showAst);
     connect(m_editorArea, &EditorArea::bcRequested, this, &QScriptMain::showBc);
@@ -718,6 +766,8 @@ QScriptMain::QScriptMain(QWidget* parent)
     connect(m_editorArea, &EditorArea::openProjectRequested, this, &QScriptMain::openProjectDialog);
     connect(m_editorArea, &EditorArea::recentRequested, this, &QScriptMain::openRecent);
     connect(m_editorArea, &EditorArea::fileReloaded, this, [this](const QString& _path) {
+        if (m_editorArea->currentPath() == _path)
+            apply_editor_breakpoints(m_editorArea->currentEditor(), _path);
         logSys(QStringLiteral("已自动重载外部修改: ") + _path);
     });
     // editor ↔ file tree sync: tab switch → select in tree + raise .axp dock + select .axp sub-item
@@ -768,6 +818,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     });
 
     m_setting = new QScriptSetting(this);
+    connect(m_setting, &QScriptSetting::clearLogsRequested, this, &QScriptMain::clearAllLogs);
     connect(m_setting, &QScriptSetting::settingsApplied, this, [this] {
         applySettingsFromConfig();
         if (m_hints) {
@@ -836,6 +887,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     buildStatusBar();
     buildHomeBar();
     refreshBreakpointList();
+    m_defaultDockState = saveState();
     restoreLayout();
     updateModeUi();
     updateEditorActions();
@@ -973,6 +1025,17 @@ void QScriptMain::applySettingsFromConfig() {
     m_terminal->applySettings();
     if (m_perfMem) m_perfMem->setLimit(static_cast<double>(Settings::runMemBytes()));
     if (m_langRef) m_langRef->applySettings();
+    const int viewLimit = Settings::debugViewLimit();
+    if (m_varsModel) m_varsModel->setWatchLimit(viewLimit);
+    int activeViews = 0;
+    for (const auto& slot : m_viewSlots)
+        if (!slot.ref.isEmpty()) ++activeViews;
+    for (int i = m_viewSlots.size() - 1; i >= 0 && activeViews > viewLimit; --i) {
+        if (!m_viewSlots[i].ref.isEmpty()) {
+            closeViewSlot(m_viewSlots[i].ref, true);
+            --activeViews;
+        }
+    }
     // editors: font + completion params for every open doc
     m_editorArea->applySettings();
     // action shortcuts: rebind from the table (already registered in buildMenus)
@@ -992,6 +1055,22 @@ void QScriptMain::applyDockLayout() {
     QSettings s(QStringLiteral("AScript"), QStringLiteral("AScript"));
     const QByteArray state = s.value(QStringLiteral("window/state")).toByteArray();
     if (!state.isEmpty()) restoreState(state);
+    // keep idle view slots hidden while preserving their restored dock/floating geometry
+    for (const auto& slot : m_viewSlots)
+        if (slot.ref.isEmpty() && slot.dock) slot.dock->hide();
+}
+
+void QScriptMain::resetDockLayout() {
+    QSettings s(QStringLiteral("AScript"), QStringLiteral("AScript"));
+    s.remove(QStringLiteral("window/state"));
+    if (!m_defaultDockState.isEmpty()) restoreState(m_defaultDockState);
+    for (const auto& slot : m_viewSlots) {
+        if (!slot.dock) continue;
+        if (slot.ref.isEmpty()) slot.dock->hide();
+        else slot.dock->show();
+    }
+    updateModeUi();
+    logSys(QStringLiteral("已恢复默认布局"));
 }
 
 void QScriptMain::saveLayout() {
@@ -1059,6 +1138,7 @@ void QScriptMain::openRecent(const QString& _path) {
 
 void QScriptMain::openDir(const QString& _path) {
     applyDockLayout();
+    m_editorArea->dismissWelcome();
     m_dir = QFileInfo(_path).absoluteFilePath();
     m_mode = WorkMode::Folder;
     clearProject();
@@ -1070,6 +1150,7 @@ void QScriptMain::openDir(const QString& _path) {
     const QString cur = m_editorArea->currentPath();
     if (!cur.isEmpty()) m_fileTree->selectFile(cur);
     ui->dockFiles->setVisible(true);
+    ui->dockFiles->raise();
 }
 
 // openAxpView — read-only structure dock for a compiled .axp (T10): unpack via
@@ -1625,6 +1706,8 @@ void QScriptMain::buildMenus() {
     viewMenu->addAction(ui->dockDebug->toggleViewAction());
     viewMenu->addAction(m_perfDock->toggleViewAction());
     viewMenu->addAction(m_langDock->toggleViewAction());
+    viewMenu->addSeparator();
+    viewMenu->addAction("恢复默认布局(&R)", this, &QScriptMain::resetDockLayout);
 
     QMenu* helpMenu = menuBar()->addMenu("帮助(&H)");
     helpMenu->addAction("语言参考(&L)", this, &QScriptMain::showLangRef);
@@ -2365,4 +2448,82 @@ void QScriptMain::openCompilePanel(const QString& _selectedFile, bool _treeFirst
     panel->adjustSize();
     panel->move_center();
     panel->show();
+}
+
+QScriptMain::ViewSlot* QScriptMain::findViewSlot(const QString& _ref) {
+    for (auto& slot : m_viewSlots)
+        if (slot.ref == _ref) return &slot;
+    return nullptr;
+}
+
+void QScriptMain::openViewSlot(const QString& _ref, const QString& _type) {
+    if (ViewSlot* existing = findViewSlot(_ref)) {
+        existing->type = _type;
+        existing->dock->show();
+        existing->dock->raise();
+        m_worker->requestView(_ref);
+        return;
+    }
+    for (auto& slot : m_viewSlots) {
+        if (!slot.ref.isEmpty() || !slot.dock) continue;
+        slot.ref = _ref;
+        slot.type = _type;
+        slot.dock->set_ref(_ref);
+        slot.dock->show();
+        slot.dock->raise();
+        m_worker->requestView(_ref);
+        return;
+    }
+}
+
+void QScriptMain::closeViewSlot(const QString& _ref, bool _uncheckModel) {
+    const QString ref = _ref; // copy: caller may alias slot.ref
+    for (auto& slot : m_viewSlots) {
+        if (slot.ref != ref) continue;
+        slot.ref.clear();
+        slot.type.clear();
+        if (slot.dock) {
+            slot.dock->clear_view();
+            slot.dock->set_ref(QString());
+            slot.dock->hide();
+        }
+        break;
+    }
+    if (_uncheckModel && m_varsModel) m_varsModel->setWatching(ref, false);
+}
+
+void QScriptMain::clearViewSlots() {
+    for (auto& slot : m_viewSlots) {
+        slot.ref.clear();
+        slot.type.clear();
+        if (!slot.dock) continue;
+        slot.dock->clear_view();
+        slot.dock->set_ref(QString());
+        slot.dock->hide();
+    }
+}
+
+void QScriptMain::applyVarFilter() {
+    if (!m_worker || !m_varSearch || !m_varType) return;
+    const QString query = m_varSearch->text().trimmed();
+    const QString rawType = m_varType->currentText().trimmed();
+    QString type;
+    if (rawType.isEmpty() || rawType == QStringLiteral("全部类型"))
+        type.clear();
+    else if (rawType == QStringLiteral("可视图句柄"))
+        type = QStringLiteral("@handle");
+    else
+        type = rawType;
+    m_worker->setSnapshotFilter(query, type);
+    if (m_paused && m_varsModel && !m_varsModel->rootRef().isEmpty())
+        m_varsModel->setRoot(m_varsModel->rootRef(), true);
+}
+
+void QScriptMain::updateVarTypes(const QStringList& _types) {
+    if (!m_varType) return;
+    const QSignalBlocker guard(m_varType);
+    const QString cur = m_varType->currentText();
+    while (m_varType->count() > 2) m_varType->removeItem(m_varType->count() - 1);
+    for (const QString& t : _types) m_varType->addItem(t, t);
+    m_varType->setCurrentText(cur);
 }

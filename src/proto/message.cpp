@@ -351,12 +351,15 @@ namespace proto {
     }
 
     alx::varmap make_snapshot_request(const std::string& _ref, alx::uint_64 _limit, alx::uint_64 _ofst,
-                                      alx::uint_64 _thread, alx::int_64 _id) {
+                                      alx::uint_64 _thread, alx::int_64 _id, const std::string& _query,
+                                      const std::string& _type) {
         alx::varmap p;
         p["ref"] = alx::variant(_ref);
         p["limit"] = alx::variant(alx::int_64(_limit));
         p["ofst"] = alx::variant(alx::int_64(_ofst));
         p["thread"] = alx::variant(alx::int_64(_thread));
+        if (!_query.empty()) p["query"] = alx::variant(_query);
+        if (!_type.empty()) p["type"] = alx::variant(_type);
         return make(kSnapshot, std::move(p), _id);
     }
 
@@ -396,10 +399,12 @@ namespace proto {
     }
 
     alx::varmap make_snapshot(const std::string& _ref, alx::uint_64 _ofst, alx::uint_64 _thread,
-                              const std::vector<snapshot_node>& _nodes, bool _more) {
+                              const std::vector<snapshot_node>& _nodes, bool _more,
+                              alx::uint_64 _next_ofst, alx::int_64 _id) {
         alx::varmap p;
         p["ref"] = alx::variant(_ref);
         p["ofst"] = alx::variant(alx::int_64(_ofst));
+        p["nextOfst"] = alx::variant(alx::int_64(_next_ofst ? _next_ofst : _ofst + _nodes.size()));
         p["thread"] = alx::variant(alx::int_64(_thread));
         p["more"] = alx::variant(_more);
         alx::varvec nodes;
@@ -416,7 +421,7 @@ namespace proto {
             nodes.push_back(alx::variant(std::move(item)));
         }
         p["nodes"] = alx::variant(std::move(nodes));
-        return make(kSnapshot, std::move(p));
+        return make(kSnapshot, std::move(p), _id);
     }
 
     alx::varmap make_view(const std::string& _ref, bool _ok, const std::string& _error,

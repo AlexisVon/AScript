@@ -197,7 +197,7 @@ alx::variant* load(const std::string& _name, bool _auto_create = false);   // re
 - On the script side integers are all `long long` semantics and floating point is `double`; a host reads one back under `to<T>()`'s **lossless conversion** rule, and a type that does not fit gives the default value.
 - An object handed in from C++ travels in an `anyptr` (see `wrap<T>` in §11).
 
-### 4.1 Types the script layer has no name for `set_type_extend`
+### 4.1 Types the script layer has no name for — `set_type_extend`
 
 ```cpp
 using type_ex = const char* (*)(const alx::variant& _v, void* _ud);
@@ -304,15 +304,16 @@ void set_hook(hook_fn _fn, void* _ud, uint_64 _interval);
 // hook_fn = bool (*)(hook_info&); returning false = interrupt the run
 ```
 
-| `hook_event` | Fires on | `info` holds | Effect of returning `false` |
-|---|---|---|---|
-| `exec` | an instruction checkpoint | checkpoints fired so far | an interrupt (`InterruptedError`) |
-| `import` | a module load about to happen | the resolved path | an **uncatchable interrupt** |
-| `link` | a dynamic library load about to happen | the resolved path | an **uncatchable interrupt** |
-| `trap` | a script called `trap(...)` | `{here: posmap, args?}` | an interrupt |
-| `debug` | once per statement (needs `set_debug_enable(true)`) | empty — the position goes through `wkdt_pos()` | an interrupt |
-| `verify` | a compiled `.axp` is about to be decoded (`exec` or first `import` load) | `{path, encrypted, desc}` (`hook_info::key` non-null when `encrypted`) | an **uncatchable interrupt** |
+| `hook_event` | Fires on | `info` holds |
+|---|---|---|
+| `exec` | an instruction checkpoint | checkpoints fired so far |
+| `import` | a module load about to happen | the resolved path |
+| `link` | a dynamic library load about to happen | the resolved path |
+| `trap` | a script called `trap(...)` | `{here: posmap, args?}` |
+| `debug` | once per statement (needs `set_debug_enable(true)`) | empty — the position goes through `wkdt_pos()` |
+| `verify` | a compiled `.axp` is about to be decoded (`exec` or first `import` load) | `{path, encrypted, desc}` (`hook_info::key` non-null when `encrypted`) |
 
+- Returning `false` on **any** event (or throwing a C++ exception from the callback) raises an **uncatchable interrupt** (`InterruptedError`) immediately and aborts the run; for `import`, `link` and `verify`, the pending load or decode does not proceed.
 - `_interval` is the checkpoint interval; `0` means **no `exec` events at all**. A callback may rewrite the interval that follows through `hook_info::freq`. `import`/`link`/`trap`/`debug`/`verify` are **not limited by the interval**.
 - On `verify`, the hook may reject plaintext `.axp` binaries (`encrypted == false`) by returning `false`; when `encrypted == true`, the hook writes the secret/key into `*hook_info::key` and returns `true` (internal HKDF-SHA256 + AES-256-GCM decrypts and authenticates the payload; missing/wrong key or tampered data fails with `ImportError`). Without a hook installed, plaintext `.axp` binaries are allowed and encrypted ones fail with `ImportError`. Imported `.axp` modules are cached in `res_mng`, so `verify` fires once on first load.
 - The `debug` event arrives once per statement: a host that does not care should filter on `info.type` and return on the callback's first line. A hook installed with `debug_enable` on means one callback per statement (negligible in volume, but worth knowing).
@@ -325,9 +326,10 @@ A callback may observe the current execution state read-only (frames, entities, 
 
 ```cpp
 uint_64 wkfm_size();                        // frames alive, 0 = at the top level
-std::string wkfm_func(uint64 i);            // frame name ("eval" for an eval frame, "?" for a block or loop frame)
-std::vector<std::string> wkfm_data_keys(uint64 i);
-const variant* wkfm_data_cptr(uint64 i, const char* key);
+std::string wkfm_func(uint_64 i);           // frame name ("eval" for an eval frame, "?" for a block or loop frame)
+const void* wkfm_eptr(uint_64 i);           // entity the frame runs in
+std::vector<std::string> wkfm_data_keys(uint_64 i);
+const variant* wkfm_data_cptr(uint_64 i, const char* key);
 
 const void* wken_of(const variant* v);      // value -> entity handle
 const void* wken_root();
@@ -341,6 +343,7 @@ const void* wklk_of(const variant* v);      // value -> link handle
 std::vector<std::string> wklk_data_keys(const void* l);
 const variant* wklk_data_cptr(const void* l, const char* key);
 std::vector<std::string> wklk_area_funs(const void* l, const char* area);
+const void* wklk_pptr(const void* l);       // entity the link was declared in; null for a root-level link
 
 bool wkis_ent(const variant* v);   bool wkis_link(const variant* v);
 bool wkis_func(const variant* v);  bool wkis_area(const variant* v);
@@ -425,7 +428,7 @@ The calls an entry point may make differ by context; a call the context does not
 | release / unload | `store` / `load` / `remove`, `raise`, `config` (empty) |
 | a native call | everything the load entry allows except `bind(rid, ...)`, plus `size` / `operator[]` / `freturn` / `iload` / `call` / `object` / `currying`, with the engine's `config` |
 
-A name that is already bound makes `bind` answer `false`; the existing binding stays. `wrap` answers `false` (nothing stored, the object stays the caller's) on an empty or taken area name — the refusal comes before the first store; its method list is a `std::map`, so a name appears once by construction.
+A name that is already bound makes `bind` answer `false`; the existing binding stays. `bind(area, obj, methods)` answers `false` without moving `obj` on an empty or taken area name, whereas `wrap` builds the handle first and therefore consumes `_obj` either way (releasing it on `false`, §11.2); its method list is a `std::map`, so a name appears once by construction.
 
 ```cpp
 #if defined(_WIN32)
@@ -527,7 +530,7 @@ A script-side `throw`, a host-side `raise` and an engine-internal failure all la
 | Resource | `StackError`, `ResourceError`, `MemoryError` |
 | Compile | `ParseError` |
 | Module | `ImportError`, `LinkError`, `VersionError` |
-| Host | `NativeError` (a wrapped C++ exception), `InterruptedError` (an engine interrupt, uncatchable) |
+| Host | `NativeError` (a wrapped C++ exception), `InterruptedError` (an engine interrupt, uncatchable), `ContextError` (a call the current `fwrap` context does not allow) |
 | Delivery | `YieldError` — `no main fiber` / `yield full` / `expired` / `cleared` / `not executed` / `nested yield` arrive inside a delivery's future; a `yield()` during module init throws it into the script and is catchable. A delivery torn down by an interrupt reports `InterruptedError` (the interrupt's, not a `YieldError`) |
 | Fallback | `UnknownError` |
 

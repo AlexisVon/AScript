@@ -1,12 +1,23 @@
-# AScript — A Lightweight C++ Scripting Language + IDE
+# AScript — Qt6 Scripting IDE for Machine Vision & Industrial Automation
 
 [中文](README.md) | [English](README.en.md)
 
-AScript is the dynamic scripting layer for a native C++ host: **C++ provides the high-performance libraries, the script orchestrates and calls them**. The language itself is Turing-complete — loops, recursion with tail-call optimisation, dynamic containers, `eval` code-level reflection — and executes on a bytecode VM; at run time it is bounded by the `engine_config` stack depth (1024 frames by default), fill count and memory limits, which the host may loosen or tighten.
+AScript is a Qt6 scripting IDE and debugger for machine vision and industrial automation, and the dynamic scripting layer for a native C++ host: **C++ provides the high-performance libraries, the script orchestrates and calls them**. The language itself is Turing-complete — loops, recursion with tail-call optimisation, dynamic containers, `eval` code-level reflection — and executes on a bytecode VM; at run time it is bounded by the `engine_config` stack depth (1024 frames by default), fill count and memory limits, which the host may loosen or tighten.
 
 The engine is a **microkernel**: the core keeps only the language itself (types and conversions, control flow, `@` reflection, `eval`, `here`, `yield`) and starts with **zero extensions** — an unregistered `$xxx` is a compile error. IO, files, system, regex and threads are all registered by the host; this project ships 15 core extension modules (compiled into `axc-core` and registered there) and 4 optional runtime `link` plugins.
 
 It comes with a command-line tool, a Qt6 IDE and a separate runner debugging process; the script engine is provided by [AlxLib](https://github.com/AlexisVon/AlxLib)'s `alxscpt`. CLI arguments, help and diagnostics are English; the GUI and the language reference are Chinese.
+
+## Typical use
+
+- **Machine vision** — `links/cv` exposes OpenCV to scripts (`anyptr<cv::Mat>`); the debugger's variable tree previews images and matrices directly.
+- **Industrial automation** — `links/cip` provides EtherNet/IP (CIP) communication.
+- **Host applications** — C++ provides the high-performance functions; the script orchestrates and tunes parameters (`set_extend` / `link`).
+- **Debugging** — a separate `axc-runner` process; line / log / conditional breakpoints, step, snapshots, multi-threaded sessions.
+
+![AScript IDE: paused debugger, variable tree and frame/edge image views](doc/images/ide-debug.png)
+
+![AScript IDE: root-scope variable tree with image, matrix and trace views](doc/images/ide-debug-root.png)
 
 ## Features
 
@@ -128,12 +139,12 @@ Dependencies:
 | Python 3 | resource compilation |
 | OpenCV | 4.14 (optional, `cv` link only) |
 
-AScript links against AlxLib's shared libraries. Download the Linux shared package (`-shared`) of [AlxLib v1.5.0](https://github.com/AlexisVon/AlxLib/releases/tag/v1.5.0), verify it, and unpack it into `lib/alxlib/`:
+AScript links against AlxLib's shared libraries. Download the Linux package of [AlxLib v2.1.2](https://github.com/AlexisVon/AlxLib/releases/tag/v2.1.2), verify it, and unpack it into `lib/alxlib/`:
 
 ```bash
-# From the repository root; put the shared package and its .sha256 in the current directory
-sha256sum -c AlxLib-1.5.0-linux-x64-*-shared.tar.gz.sha256
-tar -xzf AlxLib-1.5.0-linux-x64-*-shared.tar.gz -C lib/alxlib --strip-components=1
+# From the repository root; put the AlxLib package and its .sha256 in the current directory
+sha256sum -c AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz.sha256
+tar -xzf AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz -C lib/alxlib --strip-components=1
 mkdir -p bin/alxlib && cp -a lib/alxlib/bin/. bin/alxlib/
 
 cmake -B build -DASCRIPT_OPT_LEVEL=2
@@ -319,10 +330,16 @@ bash test/cli/cv/run.sh        # needs -DBUILD_LINKS=ON and OpenCV
 
 AScript is a development tool, not a sandbox. A script can reach the host machine, the filesystem and the network through `$sys_exec`, `$fs_*` and `link` modules. To confine untrusted code, use [AlxRun](https://github.com/AlexisVon/AlxRun).
 
-### Related projects
+## The stack
 
-- [AlxLib](https://github.com/AlexisVon/AlxLib) — the underlying C++ library and the `alxscpt` script engine
-- [AlxRun](https://github.com/AlexisVon/AlxRun) — a restricted MCP runner for the same language (no shell, no network, no subprocesses)
+Four repositories, one engine:
+
+| Repository | Role |
+|---|---|
+| **[AlxLib](https://github.com/AlexisVon/AlxLib)** | Foundation library — base types, crypto, compression, networking, SQLite; the upstream source everything else is built from. |
+| **[AlxScpt](https://github.com/AlexisVon/AlxScpt)** | Standalone zero-external-dependency C++11+ engine extracted from AlxLib: one `ascript.h`, embedded LZ4, `.axp` bytecode with AES-256-GCM. |
+| **[AlxRun](https://github.com/AlexisVon/AlxRun)** | Compile-time closed MCP sandbox for AI agents, built on AlxScpt — no shell, no network, no subprocesses. |
+| **[AScript](https://github.com/AlexisVon/AScript)** | Qt6 IDE and debugger for the same language — machine vision (OpenCV) and industrial PLC (CIP/EtherNet-IP). |
 
 ## License
 

@@ -1,9 +1,8 @@
 #include "LangRefDock.h"
 
+#include "HintProvider.h"
 #include "Settings.h"
 #include "core/core.h"
-
-#include "HintProvider.h"
 
 #include <QFont>
 #include <QLineEdit>
@@ -32,7 +31,9 @@ namespace {
                 KFunction = 2,
                 KModule = 3,
                 KLibraryLink = 4,
-                KLibraryImport = 5 };
+                KLibraryImport = 5,
+                KLibArea = 6,
+                KLibSymbol = 7 };
 
     QString esc(const QString& _s) {
         return _s.toHtmlEscaped();
@@ -176,157 +177,16 @@ namespace {
         return QStringLiteral("<p style=\"color:#fb4934\">未知块类型：%1</p>").arg(esc(type));
     }
 
-    QString paramText(const alx::json_object& _p) {
-        QString part = str(_p, "key");
-        const QString type = str(_p, "type");
-        if (!type.isEmpty() && !part.endsWith("...")) part += ": " + type;
-        if (_p.contain("default"))
-            part += " = " + QString::fromStdString(alx::json_doc::to_string(_p.value("default"), true));
-        if (_p.contain("optional") && _p.value("optional").to<bool>()) part = "[" + part + "]";
-        return part;
-    }
-
-    QString signatureOf(const QString& _key, const alx::json_object& _overload) {
-        QStringList parts;
-        if (_overload.contain("param"))
-            for (const alx::json_value* p : _overload.value("param").to<alx::json_array>())
-                parts.append(paramText(p->to<alx::json_object>()));
-        QString sig = "$" + _key + "(" + parts.join(", ") + ")";
-        if (_overload.contain("ret")) {
-            const auto& ret = _overload.value("ret").to<alx::json_object>();
-            if (ret.contain("type")) sig += " → " + str(ret, "type");
-        }
-        return sig;
-    }
-
-    QString paramRows(const alx::json_object& _overload) {
-        if (!_overload.contain("param")) return QString();
-        QString rows;
-        for (const alx::json_value* p : _overload.value("param").to<alx::json_array>()) {
-            const auto& po = p->to<alx::json_object>();
-            QString meta = str(po, "key");
-            const QString type = str(po, "type");
-            if (!type.isEmpty()) meta += ": " + type;
-            if (po.contain("default"))
-                meta += " = " +
-                        QString::fromStdString(alx::json_doc::to_string(po.value("default"), true));
-            if (po.contain("optional") && po.value("optional").to<bool>()) meta += " (optional)";
-            rows += "<tr><td style=\"color:#ebdbb2\"><span style=\"font-family:'Fira Code'\">" +
-                    esc(meta) + "</span></td><td style=\"color:#a89984\">" + esc(str(po, "desc")) +
-                    "</td></tr>";
-        }
-        return rows;
-    }
-
-    QString overloadHtml(const QString& _key, const alx::json_object& _overload) {
-        QString html = "<p style=\"font-family:'Fira Code';color:#83a598\">" +
-                       esc(signatureOf(_key, _overload)) + "</p>";
-        const QString desc = str(_overload, "desc");
-        if (!desc.isEmpty()) html += "<p style=\"color:#ebdbb2\">" + esc(desc) + "</p>";
-        const QString rows = paramRows(_overload);
-        if (!rows.isEmpty())
-            html += "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"3\">" + rows + "</table>";
-        if (_overload.contain("ret")) {
-            const auto& ret = _overload.value("ret").to<alx::json_object>();
-            const QString retDesc = str(ret, "desc");
-            html += "<p style=\"color:#d5c4a1\">→ <span style=\"font-family:'Fira Code'\">" +
-                    esc(str(ret, "type")) + "</span>" +
-                    (retDesc.isEmpty() ? QString() : " — " + esc(retDesc)) + "</p>";
-        }
-        return html;
-    }
-
-    QString defineHtml(const QString& _key, const alx::json_object& _def) {
-        QString html = "<h2 style=\"color:#fbf1c7\">$" + esc(_key) + "</h2>";
-        const QString type = str(_def, "type");
-        QString value;
-        if (_def.contain("value"))
-            value = QString::fromStdString(alx::json_doc::to_string(_def.value("value"), true));
-        html += "<p style=\"font-family:'Fira Code';color:#83a598\">" + esc(type) +
-                (value.isEmpty() ? QString() : " = " + esc(value)) + "</p>";
-        const QString desc = str(_def, "desc");
-        if (!desc.isEmpty()) html += "<p style=\"color:#ebdbb2\">" + esc(desc) + "</p>";
-        return html;
-    }
-
-    QString functionHtml(const QString& _key, const alx::json_object& _doc) {
-        if (_doc.contain("functions")) {
-            const auto& funcs = _doc.value("functions").to<alx::json_object>();
-            if (funcs.contain(_key.toStdString())) {
-                const auto& ovs = funcs.value(_key.toStdString()).to<alx::json_array>();
-                QString html = "<h2 style=\"color:#fbf1c7\">$" + esc(_key) + "</h2>";
-                if (ovs.empty())
-                    html += "<p style=\"font-family:'Fira Code';color:#83a598\">$" + esc(_key) + "()</p>";
-                int n = 0;
-                for (const alx::json_value* ov : ovs) {
-                    if (n++) html += "<hr style=\"border:none;border-top:1px solid #504945\">";
-                    html += overloadHtml(_key, ov->to<alx::json_object>());
-                }
-                return html;
+    QString entryTooltip(const doc::Entry& _e) {
+        if (_e.call) {
+            if (!_e.overloads.isEmpty()) {
+                if (!_e.overloads.front().desc.isEmpty()) return _e.overloads.front().desc;
+                return doc::overloadSig(_e.displayName(), _e.overloads.front(), true);
             }
+            return _e.displayName() + QStringLiteral("()");
         }
-        if (_doc.contain("defines")) {
-            const auto& defs = _doc.value("defines").to<alx::json_object>();
-            if (defs.contain(_key.toStdString()))
-                return defineHtml(_key, defs.value(_key.toStdString()).to<alx::json_object>());
-        }
-        return "<p style=\"color:#928374\">unknown: $" + esc(_key) + "</p>";
-    }
-
-    QString searchTextOf(const QString& _key, const alx::json_object& _doc) {
-        QStringList parts{_key, "$" + _key};
-        auto add = [&parts](const alx::json_object& _o, const char* _k) {
-            const QString s = str(_o, _k);
-            if (!s.isEmpty()) parts.append(s);
-        };
-        if (_doc.contain("functions")) {
-            const auto& funcs = _doc.value("functions").to<alx::json_object>();
-            if (funcs.contain(_key.toStdString())) {
-                for (const alx::json_value* ov : funcs.value(_key.toStdString()).to<alx::json_array>()) {
-                    const auto& o = ov->to<alx::json_object>();
-                    add(o, "desc");
-                    if (o.contain("param"))
-                        for (const alx::json_value* p : o.value("param").to<alx::json_array>()) {
-                            const auto& po = p->to<alx::json_object>();
-                            add(po, "key");
-                            add(po, "type");
-                            add(po, "desc");
-                        }
-                    if (o.contain("ret")) add(o.value("ret").to<alx::json_object>(), "desc");
-                }
-            }
-        }
-        if (_doc.contain("defines")) {
-            const auto& defs = _doc.value("defines").to<alx::json_object>();
-            if (defs.contain(_key.toStdString())) add(defs.value(_key.toStdString()).to<alx::json_object>(), "desc");
-        }
-        return parts.join(' ').toLower();
-    }
-
-    // First overload drives the module overview; the detail page still shows all of them.
-    void summaryOf(const QString& _key, const alx::json_object& _doc, QString& _sig, QString& _desc) {
-        if (_doc.contain("functions")) {
-            const auto& funcs = _doc.value("functions").to<alx::json_object>();
-            if (funcs.contain(_key.toStdString())) {
-                const auto& ovs = funcs.value(_key.toStdString()).to<alx::json_array>();
-                if (!ovs.empty()) {
-                    const auto& o = ovs.front()->to<alx::json_object>();
-                    _sig = signatureOf(_key, o);
-                    _desc = str(o, "desc");
-                }
-                return;
-            }
-        }
-        if (_doc.contain("defines")) {
-            const auto& defs = _doc.value("defines").to<alx::json_object>();
-            if (!defs.contain(_key.toStdString())) return;
-            const auto& d = defs.value(_key.toStdString()).to<alx::json_object>();
-            QString value;
-            if (d.contain("value"))
-                value = QString::fromStdString(alx::json_doc::to_string(d.value("value"), true));
-            _sig = "$" + _key + (value.isEmpty() ? QString() : " = " + value);
-            _desc = str(d, "desc");
-        }
+        if (!_e.desc.isEmpty()) return _e.desc;
+        return _e.value.isEmpty() ? _e.displayName() : _e.displayName() + QStringLiteral(" = ") + _e.value;
     }
 
 } // namespace
@@ -366,7 +226,8 @@ LangRefDock::LangRefDock(QWidget* parent)
     connect(m_search, &QLineEdit::textChanged, this, &LangRefDock::filterTree);
     connect(m_search, &QLineEdit::returnPressed, this, [this] {
         QTreeWidgetItem* cur = m_tree->currentItem();
-        if (!cur || cur->isHidden() || cur->data(0, kKind).toInt() != KFunction) cur = nullptr;
+        const int curKind = cur ? cur->data(0, kKind).toInt() : KRoot;
+        if (!cur || cur->isHidden() || (curKind != KFunction && curKind != KLibSymbol)) cur = nullptr;
         if (!cur)
             for (int i = 0; i < m_tree->topLevelItemCount() && !cur; ++i)
                 cur = firstVisibleFunction(m_tree->topLevelItem(i));
@@ -381,6 +242,97 @@ LangRefDock::LangRefDock(QWidget* parent)
 
 void LangRefDock::applySettings() {
     m_view->setFont(QFont(Settings::editorFont(), Settings::editorFontSize() + 1));
+}
+
+void LangRefDock::setHintProvider(HintProvider* _hints) {
+    m_hints = _hints;
+    if (m_built) refreshLibraries();
+}
+
+void LangRefDock::refreshLibraries() {
+    if (!m_hints || !m_tree || !m_built) return; // build() rebuilds the root itself
+    if (!m_libRoot) {
+        m_libRoot = new QTreeWidgetItem(m_tree);
+        m_libRoot->setText(0, tr("库"));
+        m_libRoot->setData(0, kKind, KRoot);
+    }
+    const auto children = m_libRoot->takeChildren();
+    for (QTreeWidgetItem* c : children) delete c;
+    m_libSymHtml.clear();
+    m_libSymText.clear();
+    m_libAreaHtml.clear();
+
+    auto addSymbol = [&](QTreeWidgetItem* _parent, const doc::Entry& _e) {
+        const int id = m_libSymHtml.size();
+        m_libSymHtml.append(doc::entryDetailHtml(_e));
+        m_libSymText.append(doc::entrySearchText(_e));
+        auto* si = new QTreeWidgetItem(_parent);
+        si->setText(0, _e.name);
+        si->setToolTip(0, entryTooltip(_e));
+        si->setData(0, kKind, KLibSymbol);
+        si->setData(0, kData, id);
+    };
+
+    const QList<HintProvider::LibraryFile> files = m_hints->libraryFiles();
+    QString lastDir;
+    QTreeWidgetItem* dirItem = nullptr;
+    for (const HintProvider::LibraryFile& f : files) {
+        if (f.dir != lastDir) {
+            dirItem = new QTreeWidgetItem(m_libRoot);
+            dirItem->setText(0, f.dir);
+            dirItem->setToolTip(0, f.dir);
+            dirItem->setData(0, kKind, KRoot);
+            dirItem->setExpanded(true);
+            lastDir = f.dir;
+        }
+        auto* it = new QTreeWidgetItem(dirItem);
+        it->setToolTip(0, f.path);
+        it->setData(0, kKind, f.kind == HintProvider::Kind::Link ? KLibraryLink : KLibraryImport);
+        it->setData(0, kData, f.path);
+
+        const doc::Document* d = m_hints->document(f.kind, f.path);
+        if (!d) {
+            it->setText(0, f.name);
+            continue;
+        }
+        int total = d->entries.size() + d->wildcard.size();
+        for (auto ait = d->areas.constBegin(); ait != d->areas.constEnd(); ++ait)
+            total += ait.value().size();
+        it->setText(0, total > 0 ? QStringLiteral("%1 (%2)").arg(f.name).arg(total) : f.name);
+
+        for (const doc::Entry& e : d->entries) addSymbol(it, e);
+        QStringList areaNames = d->areas.keys();
+        areaNames.sort();
+        for (const QString& area : areaNames) {
+            const QList<doc::Entry>& list = d->areas.value(area);
+            const int aid = m_libAreaHtml.size();
+            m_libAreaHtml.append(doc::overviewHtml(
+                QStringLiteral("%1 — area: %2").arg(f.name, area),
+                QStringLiteral("%1 items").arg(list.size()), list));
+            auto* ai = new QTreeWidgetItem(it);
+            ai->setText(0, QStringLiteral("area: %1 (%2)").arg(area).arg(list.size()));
+            ai->setData(0, kKind, KLibArea);
+            ai->setData(0, kData, aid);
+            for (const doc::Entry& e : list) addSymbol(ai, e);
+        }
+        if (!d->wildcard.isEmpty()) {
+            const int aid = m_libAreaHtml.size();
+            m_libAreaHtml.append(doc::overviewHtml(
+                QStringLiteral("%1 — area: *").arg(f.name),
+                QStringLiteral("%1 items").arg(d->wildcard.size()), d->wildcard));
+            auto* ai = new QTreeWidgetItem(it);
+            ai->setText(0, QStringLiteral("area: * (%1)").arg(d->wildcard.size()));
+            ai->setData(0, kKind, KLibArea);
+            ai->setData(0, kData, aid);
+            for (const doc::Entry& e : d->wildcard) addSymbol(ai, e);
+        }
+    }
+    if (files.isEmpty()) {
+        auto* empty = new QTreeWidgetItem(m_libRoot);
+        empty->setText(0, tr("（无）"));
+        empty->setFlags(Qt::NoItemFlags);
+    }
+    m_libRoot->setExpanded(true);
 }
 
 void LangRefDock::showEvent(QShowEvent* _ev) {
@@ -424,8 +376,9 @@ void LangRefDock::build() {
         m_chapters.append(cur);
     }
 
-    const auto& doc = core::document();
     m_modules.clear();
+    m_funcHtml.clear();
+    m_funcText.clear();
     m_tree->setUpdatesEnabled(false);
     m_tree->clear();
     m_libRoot = nullptr;
@@ -468,43 +421,36 @@ void LangRefDock::build() {
 }
 
 void LangRefDock::buildFunctionTree(QTreeWidgetItem* _root) {
-    const auto& doc = core::document();
+    doc::Document coreDoc;
+    const QByteArray bytes = QByteArray::fromStdString(alx::json_doc::to_string(core::document()));
+    doc::parseDocumentBytes(bytes, QStringLiteral("$"), coreDoc);
+
     QSet<QString> known;
-    if (doc.contain("functions")) {
-        const auto& funcs = doc.value("functions").to<alx::json_object>();
-        for (auto it = funcs.begin(); it != funcs.end(); ++it) {
-            const QString key = QString::fromStdString(it.key());
-            const QString mod = key.contains('_') ? key.section('_', 0, 0) : QStringLiteral("global");
-            m_modules[mod].append(key);
-            known.insert(mod);
-        }
+    for (const doc::Entry& e : coreDoc.entries) {
+        if (!e.call) continue;
+        const QString mod = e.name.contains('_') ? e.name.section('_', 0, 0) : QStringLiteral("global");
+        m_modules[mod].append(e);
+        known.insert(mod);
     }
-    if (doc.contain("defines")) {
-        const auto& defs = doc.value("defines").to<alx::json_object>();
-        for (auto it = defs.begin(); it != defs.end(); ++it) {
-            const QString key = QString::fromStdString(it.key());
-            const QString prefix = key.contains('_') ? key.section('_', 0, 0) : QString();
-            const QString mod = known.contains(prefix) ? prefix : QStringLiteral("global");
-            m_modules[mod].append(key);
-        }
+    for (const doc::Entry& e : coreDoc.entries) {
+        if (e.call) continue;
+        const QString prefix = e.name.contains('_') ? e.name.section('_', 0, 0) : QString();
+        const QString mod = known.contains(prefix) ? prefix : QStringLiteral("global");
+        m_modules[mod].append(e);
     }
     for (auto it = m_modules.begin(); it != m_modules.end(); ++it) {
         auto* mi = new QTreeWidgetItem(_root);
         mi->setText(0, QStringLiteral("%1 (%2)").arg(it.key()).arg(it.value().size()));
         mi->setData(0, kKind, KModule);
         mi->setData(0, kData, it.key());
-        for (const QString& key : it.value()) {
-            QString sig, desc;
-            summaryOf(key, doc, sig, desc);
-            m_funcHtml[key] = functionHtml(key, doc);
-            m_funcText[key] = searchTextOf(key, doc);
-            m_funcSig[key] = sig;
-            m_funcDesc[key] = desc;
+        for (const doc::Entry& e : it.value()) {
+            m_funcHtml[e.name] = doc::entryDetailHtml(e);
+            m_funcText[e.name] = doc::entrySearchText(e);
             auto* fi = new QTreeWidgetItem(mi);
-            fi->setText(0, "$" + key);
+            fi->setText(0, e.displayName());
             fi->setData(0, kKind, KFunction);
-            fi->setData(0, kData, key);
-            fi->setToolTip(0, desc.isEmpty() ? sig : desc);
+            fi->setData(0, kData, e.name);
+            fi->setToolTip(0, entryTooltip(e));
         }
     }
 }
@@ -520,46 +466,6 @@ void LangRefDock::renderChapter(int _index) {
 
 void LangRefDock::scrollToBlock(int _block) {
     m_view->scrollToAnchor(QStringLiteral("b%1").arg(_block));
-}
-
-void LangRefDock::setHintProvider(HintProvider* _hints) {
-    m_hints = _hints;
-    if (m_built) refreshLibraries();
-}
-
-void LangRefDock::refreshLibraries() {
-    if (!m_hints || !m_tree || !m_built) return; // build() rebuilds the root itself
-    if (!m_libRoot) {
-        m_libRoot = new QTreeWidgetItem(m_tree);
-        m_libRoot->setText(0, tr("库"));
-        m_libRoot->setData(0, kKind, KRoot);
-    }
-    const auto children = m_libRoot->takeChildren();
-    for (QTreeWidgetItem* c : children) delete c;
-    const QList<HintProvider::LibraryFile> files = m_hints->libraryFiles();
-    QString lastDir;
-    QTreeWidgetItem* dirItem = nullptr;
-    for (const HintProvider::LibraryFile& f : files) {
-        if (f.dir != lastDir) {
-            dirItem = new QTreeWidgetItem(m_libRoot);
-            dirItem->setText(0, f.dir);
-            dirItem->setToolTip(0, f.dir);
-            dirItem->setData(0, kKind, KRoot);
-            dirItem->setExpanded(true);
-            lastDir = f.dir;
-        }
-        auto* it = new QTreeWidgetItem(dirItem);
-        it->setText(0, f.name);
-        it->setToolTip(0, f.path);
-        it->setData(0, kKind, f.kind == HintProvider::Kind::Link ? KLibraryLink : KLibraryImport);
-        it->setData(0, kData, f.path);
-    }
-    if (files.isEmpty()) {
-        auto* empty = new QTreeWidgetItem(m_libRoot);
-        empty->setText(0, tr("（无）"));
-        empty->setFlags(Qt::NoItemFlags);
-    }
-    m_libRoot->setExpanded(true);
 }
 
 void LangRefDock::renderLibrary(int _kind, const QString& _path) {
@@ -582,17 +488,9 @@ void LangRefDock::renderFunction(const QString& _key) {
 }
 
 void LangRefDock::renderModule(const QString& _module) {
-    const QStringList keys = m_modules.value(_module);
-    QString html = "<h2 style=\"color:#fbf1c7\">" + esc(_module) + "</h2>";
-    html += QStringLiteral("<p style=\"color:#928374\">%1 functions / constants</p>").arg(keys.size());
-    for (const QString& key : keys) {
-        html += "<p><span style=\"color:#83a598;font-family:'Fira Code'\">" +
-                esc(m_funcSig.value(key)) + "</span>";
-        const QString desc = m_funcDesc.value(key);
-        if (!desc.isEmpty()) html += "<br><span style=\"color:#a89984\">" + esc(desc) + "</span>";
-        html += "</p>";
-    }
-    m_view->setHtml(html);
+    const QList<doc::Entry>& list = m_modules.value(_module);
+    m_view->setHtml(doc::overviewHtml(
+        _module, QStringLiteral("%1 functions / constants").arg(list.size()), list));
     m_view->verticalScrollBar()->setValue(0);
 }
 
@@ -620,13 +518,18 @@ void LangRefDock::filterTree(const QString& _text) {
     };
     std::function<bool(QTreeWidgetItem*)> filter = [&](QTreeWidgetItem* _item) {
         const int kind = _item->data(0, kKind).toInt();
-        const bool self = kind == KFunction
-                              ? m_funcText.value(_item->data(0, kData).toString())
-                                    .contains(q, Qt::CaseInsensitive)
-                              : _item->text(0).contains(q, Qt::CaseInsensitive);
+        bool self = false;
+        if (kind == KFunction) {
+            self = m_funcText.value(_item->data(0, kData).toString()).contains(q, Qt::CaseInsensitive);
+        } else if (kind == KLibSymbol) {
+            const int id = _item->data(0, kData).toInt();
+            self = id >= 0 && id < m_libSymText.size() && m_libSymText[id].contains(q, Qt::CaseInsensitive);
+        } else {
+            self = _item->text(0).contains(q, Qt::CaseInsensitive);
+        }
         if (self) {
             showSubtree(_item);
-            _item->setExpanded(kind != KFunction);
+            _item->setExpanded(kind != KFunction && kind != KLibSymbol);
             return true;
         }
         bool childAny = false;
@@ -640,7 +543,8 @@ void LangRefDock::filterTree(const QString& _text) {
 
 QTreeWidgetItem* LangRefDock::firstVisibleFunction(QTreeWidgetItem* _item) const {
     if (!_item || _item->isHidden()) return nullptr;
-    if (_item->data(0, kKind).toInt() == KFunction) return _item;
+    const int kind = _item->data(0, kKind).toInt();
+    if (kind == KFunction || kind == KLibSymbol) return _item;
     for (int i = 0; i < _item->childCount(); ++i)
         if (QTreeWidgetItem* f = firstVisibleFunction(_item->child(i))) return f;
     return nullptr;
@@ -658,6 +562,22 @@ void LangRefDock::activateItem(QTreeWidgetItem* _item) {
     case KModule: renderModule(_item->data(0, kData).toString()); break;
     case KLibraryLink:
     case KLibraryImport: renderLibrary(_item->data(0, kKind).toInt(), _item->data(0, kData).toString()); break;
+    case KLibArea: {
+        const int id = _item->data(0, kData).toInt();
+        if (id >= 0 && id < m_libAreaHtml.size()) {
+            m_view->setHtml(m_libAreaHtml[id]);
+            m_view->verticalScrollBar()->setValue(0);
+        }
+        break;
+    }
+    case KLibSymbol: {
+        const int id = _item->data(0, kData).toInt();
+        if (id >= 0 && id < m_libSymHtml.size()) {
+            m_view->setHtml(m_libSymHtml[id]);
+            m_view->verticalScrollBar()->setValue(0);
+        }
+        break;
+    }
     case KRoot: _item->setExpanded(!_item->isExpanded()); break;
     default: break;
     }

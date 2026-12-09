@@ -454,13 +454,18 @@ namespace runner {
             static_cast<alx::uint_64>(int_field(_cmd.payload, "ofst"));
         const alx::uint_64 thread =
             static_cast<alx::uint_64>(int_field(_cmd.payload, "thread"));
+        snapshot_filter filter;
+        filter.query = text_field(_cmd.payload, "query");
+        filter.type = text_field(_cmd.payload, "type");
         std::vector<proto::snapshot_node> nodes;
         bool more = false;
-        if (!snapshot::serve(_info, ref, ofst, limit, m_src.embed_owner(), nodes, more)) {
+        alx::uint_64 next_ofst = ofst;
+        if (!snapshot::serve(_info, ref, ofst, limit, m_src.embed_owner(), nodes, more, next_ofst,
+                             filter)) {
             m_out.send_event(proto::make_log("warn", "snapshot ref does not resolve: " + ref));
             return;
         }
-        m_out.send_event(proto::make_snapshot(ref, ofst, thread, nodes, more));
+        m_out.send_event(proto::make_snapshot(ref, ofst, thread, nodes, more, next_ofst, _cmd.id));
     }
 
     void hook::serve_view(alx::script::hook_info& _info, const proto::message& _cmd) {

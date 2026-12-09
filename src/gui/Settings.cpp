@@ -185,6 +185,10 @@ bool Settings::multiThreadDebug() {
     return q().value(QStringLiteral("debug/multiThread"), false).toBool();
 }
 
+int Settings::debugViewLimit() {
+    return qBound(1, q().value(QStringLiteral("debug/viewLimit"), 4).toInt(), 9);
+}
+
 alx::uint_32 Settings::runWallMs() {
     return static_cast<alx::uint_32>(q().value(QStringLiteral("runner/wallMs"), 0).toUInt());
 }
@@ -260,6 +264,10 @@ void Settings::setMultiThreadDebug(bool _on) {
     q().setValue(QStringLiteral("debug/multiThread"), _on);
 }
 
+void Settings::setDebugViewLimit(int _limit) {
+    q().setValue(QStringLiteral("debug/viewLimit"), qBound(1, _limit, 9));
+}
+
 const QList<ShortcutDef>& Settings::allShortcuts() {
     // function-local static: lazily built on the first call — QKeySequence
     // StandardKey construction needs a running QGuiApplication, so a namespace
@@ -289,6 +297,8 @@ const QList<ShortcutDef>& Settings::allShortcuts() {
         {"line.paste", "行粘贴", QKeySequence::Paste},
         {"line.moveUp", "行上移", QKeySequence(Qt::ALT | Qt::Key_Up)},
         {"line.moveDown", "行下移", QKeySequence(Qt::ALT | Qt::Key_Down)},
+        {"line.insertBelow", "在下方插入新行", QKeySequence(Qt::CTRL | Qt::Key_Return)},
+        {"line.insertAbove", "在上方插入新行", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)},
         {"debug.run", "调试运行 / 继续", QKeySequence(Qt::Key_F5)},
         {"debug.runNoDebug", "运行（不调试）", QKeySequence(Qt::CTRL | Qt::Key_F5)},
         {"debug.rerun", "重新运行", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5)},

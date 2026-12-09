@@ -241,13 +241,25 @@ void Session::run_to_line(const QString& _path, int _row) {
 
 void Session::request_snapshot(const QString& _ref, quint64 _ofst) {
     if (m_state != state::paused || _ref.isEmpty()) return;
-    m_runner->send(proto::make_snapshot_request(_ref.toStdString(), 0,
-                                                static_cast<alx::uint_64>(_ofst), m_focus));
+    const bool isModules = _ref == QLatin1String("modules");
+    m_runner->send(proto::make_snapshot_request(
+        _ref.toStdString(), 0, static_cast<alx::uint_64>(_ofst), m_focus,
+        isModules ? 0 : m_snap_gen, isModules ? std::string() : m_snap_query.toStdString(),
+        isModules ? std::string() : m_snap_type.toStdString()));
+}
+
+void Session::set_snapshot_filter(const QString& _query, const QString& _type) {
+    if (m_snap_query == _query && m_snap_type == _type) return;
+    m_snap_query = _query;
+    m_snap_type = _type;
+    ++m_snap_gen;
 }
 
 void Session::request_view(const QString& _ref) {
     if (m_state != state::paused || _ref.isEmpty()) return;
-    m_runner->send(proto::make_view_request(_ref.toStdString(), m_focus, ++m_view_seq));
+    const alx::int_64 id = ++m_view_seq;
+    m_view_seqs[_ref] = id;
+    m_runner->send(proto::make_view_request(_ref.toStdString(), m_focus, id));
 }
 
 void Session::push_breakpoints(const QString& _path) {
@@ -274,7 +286,7 @@ void Session::set_focus_thread(quint64 _id) {
     const auto it = m_threads.find(_id);
     if (it == m_threads.end() || m_focus == _id) return;
     m_focus = _id;
-    ++m_view_seq; // drop view answers still in flight for the previous focus
+    m_view_seqs.clear(); // drop view answers still in flight for the previous focus
     apply_focus();
 }
 
@@ -385,7 +397,7 @@ void Session::on_message(const proto::message& _m) {
     } else if (_m.type == proto::kStopped) {
         on_stopped(p);
     } else if (_m.type == proto::kSnapshot) {
-        on_snapshot(p);
+        on_snapshot(p, _m.id);
     } else if (_m.type == proto::kView) {
         on_view(p, _m.id);
     } else if (_m.type == proto::kResult) {
@@ -489,7 +501,9 @@ void Session::apply_focus() {
         }
     }
     m_snapshot_ref = view ? QString::fromStdString(view->ref) : QStringLiteral("root");
-    m_runner->send(proto::make_snapshot_request(m_snapshot_ref.toStdString(), 0, 0, m_focus));
+    m_runner->send(proto::make_snapshot_request(m_snapshot_ref.toStdString(), 0, 0, m_focus,
+                                                m_snap_gen, m_snap_query.toStdString(),
+                                                m_snap_type.toStdString()));
     emit breakpointFrames(frames_list(m_frames));
     const QString file = view ? display_path(view->source) : QString();
     emit breakpointHit(file, view ? static_cast<int>(view->line) : 0,
@@ -542,6 +556,7 @@ void Session::reset_wave() {
     m_threads.clear();
     m_frames.clear();
     m_snapshot_ref.clear();
+    m_view_seqs.clear();
     m_stop_id = 0;
     m_focus = 0;
     m_known = 1;
@@ -549,9 +564,10 @@ void Session::reset_wave() {
     m_announced = false;
 }
 
-void Session::on_snapshot(const alx::varmap& _p) {
+void Session::on_snapshot(const alx::varmap& _p, alx::int_64 _id) {
     if (static_cast<quint64>(int_field(_p, "thread")) != m_focus) return;
     const QString ref = QString::fromStdString(str_field(_p, "ref"));
+    if (ref != QLatin1String("modules") && _id != 0 && _id != m_snap_gen) return;
     const quint64 ofst = static_cast<quint64>(int_field(_p, "ofst"));
     QVariantList list;
     if (_p.contain("nodes")) {
@@ -570,13 +586,17 @@ void Session::on_snapshot(const alx::varmap& _p) {
             list.append(node);
         }
     }
-    emit snapshotReady(ref, ofst, list, bool_field(_p, "more"));
+    const quint64 nextOfst = _p.contain("nextOfst")
+                                 ? static_cast<quint64>(int_field(_p, "nextOfst"))
+                                 : ofst + static_cast<quint64>(list.size());
+    emit snapshotReady(ref, ofst, nextOfst, list, bool_field(_p, "more"));
 }
 
 void Session::on_view(const alx::varmap& _p, alx::int_64 _id) {
-    if (_id != m_view_seq) return; // stale answer
     if (static_cast<quint64>(int_field(_p, "thread")) != m_focus) return;
     const QString ref = QString::fromStdString(str_field(_p, "ref"));
+    const auto it = m_view_seqs.constFind(ref);
+    if (it == m_view_seqs.constEnd() || it.value() != _id) return; // stale answer
     const bool ok = bool_field(_p, "ok");
     const QString error = QString::fromStdString(str_field(_p, "error"));
     QVariantMap view;
