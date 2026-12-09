@@ -139,12 +139,12 @@ Dependencies:
 | Python 3 | resource compilation |
 | OpenCV | 4.14 (optional, `cv` link only) |
 
-AScript links against AlxLib's shared libraries. Download the Linux package of [AlxLib v2.1.2](https://github.com/AlexisVon/AlxLib/releases/tag/v2.1.2), verify it, and unpack it into `lib/alxlib/`:
+AScript links against AlxLib's shared libraries. Download the Linux package of [AlxLib v2.1.3](https://github.com/AlexisVon/AlxLib/releases/tag/v2.1.3), verify it, and unpack it into `lib/alxlib/`:
 
 ```bash
 # From the repository root; put the AlxLib package and its .sha256 in the current directory
-sha256sum -c AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz.sha256
-tar -xzf AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz -C lib/alxlib --strip-components=1
+sha256sum -c AlxLib-2.1.3-linux-x64-g724a5e0.tar.gz.sha256
+tar -xzf AlxLib-2.1.3-linux-x64-g724a5e0.tar.gz -C lib/alxlib --strip-components=1
 mkdir -p bin/alxlib && cp -a lib/alxlib/bin/. bin/alxlib/
 
 cmake -B build -DASCRIPT_OPT_LEVEL=2

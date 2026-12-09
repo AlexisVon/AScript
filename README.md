@@ -139,12 +139,12 @@ tar -xzf ascript-1.0.0-linux-x64.tar.gz && cd ascript-1.0.0-linux-x64
 | Python 3 | 资源编译 |
 | OpenCV | 4.14（可选，仅 `cv` link） |
 
-AScript 链接 AlxLib 的共享库。先从 [AlxLib v2.1.2](https://github.com/AlexisVon/AlxLib/releases/tag/v2.1.2) 下载 Linux 包，校验后解包到 `lib/alxlib/`：
+AScript 链接 AlxLib 的共享库。先从 [AlxLib v2.1.3](https://github.com/AlexisVon/AlxLib/releases/tag/v2.1.3) 下载 Linux 包，校验后解包到 `lib/alxlib/`：
 
 ```bash
 # 在仓库根目录，把 AlxLib 包与 .sha256 放到当前目录
-sha256sum -c AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz.sha256
-tar -xzf AlxLib-2.1.2-linux-x64-gae5ebc3.tar.gz -C lib/alxlib --strip-components=1
+sha256sum -c AlxLib-2.1.3-linux-x64-g724a5e0.tar.gz.sha256
+tar -xzf AlxLib-2.1.3-linux-x64-g724a5e0.tar.gz -C lib/alxlib --strip-components=1
 mkdir -p bin/alxlib && cp -a lib/alxlib/bin/. bin/alxlib/
 
 cmake -B build -DASCRIPT_OPT_LEVEL=2
