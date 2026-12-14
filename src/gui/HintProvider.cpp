@@ -3,6 +3,7 @@
 #include "core/meta.h"
 #include "core/project.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -426,8 +427,11 @@ QString HintProvider::documentHtml(Kind _kind, const QString& _absolutePath) {
             if (core::project::unpack_axp(fi.absoluteFilePath().toStdString(), view, err) &&
                 !view.has_hint)
                 return QStringLiteral("<h2 style=\"color:#fbf1c7\">%1</h2>"
-                                      "<p style=\"color:#a89984\">该 axp 没有 hint 文档</p>")
-                    .arg(fi.fileName().toHtmlEscaped());
+                                      "<p style=\"color:#a89984\">%2</p>")
+                    .arg(fi.fileName().toHtmlEscaped(),
+                         QCoreApplication::translate("HintProvider",
+                                                     "This axp package has no hint documentation")
+                             .toHtmlEscaped());
         }
         return {};
     }
@@ -775,14 +779,18 @@ QList<HintProvider::LocalSymbol> HintProvider::scanLocalSymbols(const QString& _
 
         if (const auto lm = linkRe.match(line); lm.hasMatch()) {
             addSym(lm.captured(2), QString(),
-                   QStringLiteral("link \"%1\"，第 %2 行").arg(lm.captured(1)).arg(lineNo),
+                   QCoreApplication::translate("HintProvider", "link \"%1\", line %2")
+                       .arg(lm.captured(1))
+                       .arg(lineNo),
                    CompletionItemData::Link, QStringLiteral("link"), {}, false, lineNo,
                    lm.capturedStart(2));
             continue;
         }
         if (const auto im = importRe.match(line); im.hasMatch()) {
             addSym(im.captured(2), QString(),
-                   QStringLiteral("import \"%1\"，第 %2 行").arg(im.captured(1)).arg(lineNo),
+                   QCoreApplication::translate("HintProvider", "import \"%1\", line %2")
+                       .arg(im.captured(1))
+                       .arg(lineNo),
                    CompletionItemData::Import, QStringLiteral("import"), {}, false, lineNo,
                    im.capturedStart(2));
             continue;
@@ -796,12 +804,14 @@ QList<HintProvider::LocalSymbol> HintProvider::scanLocalSymbols(const QString& _
             const QString rawParams = dm.captured(2).trimmed();
             const QStringList pNames = paramNames(rawParams);
             addSym(name, QLatin1Char('(') + rawParams + QLatin1Char(')'),
-                   QStringLiteral("定义于第 %1 行").arg(lineNo), CompletionItemData::Variable,
+                   QCoreApplication::translate("HintProvider", "Defined on line %1").arg(lineNo),
+                   CompletionItemData::Variable,
                    QStringLiteral("local"), pNames, true, lineNo, nameCol);
             int pSearch = dm.capturedStart(2);
             for (const QString& p : pNames) {
                 const int pCol = line.indexOf(p, pSearch);
-                addSym(p, QString(), QStringLiteral("参数，第 %1 行").arg(lineNo),
+                addSym(p, QString(),
+                       QCoreApplication::translate("HintProvider", "Parameter, line %1").arg(lineNo),
                        CompletionItemData::Variable, QStringLiteral("local"), {}, false, lineNo,
                        pCol >= 0 ? pCol : nameCol);
                 if (pCol >= 0) pSearch = pCol + p.size();
@@ -819,7 +829,8 @@ QList<HintProvider::LocalSymbol> HintProvider::scanLocalSymbols(const QString& _
                 if (eq >= 0) part = part.left(eq).trimmed();
                 if (idRe.match(part).hasMatch()) {
                     const int vCol = line.indexOf(part, vSearch);
-                    addSym(part, QString(), QStringLiteral("变量，第 %1 行").arg(lineNo),
+                    addSym(part, QString(),
+                           QCoreApplication::translate("HintProvider", "Variable, line %1").arg(lineNo),
                            CompletionItemData::Variable, QStringLiteral("local"), {}, false, lineNo,
                            vCol >= 0 ? vCol : vSearch);
                 }

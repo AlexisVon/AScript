@@ -125,11 +125,11 @@ ScriptEditor::ScriptEditor(QWidget* parent)
     auto* astLay = new QHBoxLayout(m_astBar);
     astLay->setContentsMargins(8, 0, 4, 0);
     astLay->setSpacing(6);
-    m_astLabel = new QLabel(tr("AST 视图"), m_astBar);
+    m_astLabel = new QLabel(tr("AST View"), m_astBar);
     m_astLabel->setObjectName(QStringLiteral("astBarLabel"));
     auto* astBack = new QToolButton(m_astBar);
     astBack->setObjectName(QStringLiteral("astBack"));
-    astBack->setText(tr("返回原文"));
+    astBack->setText(tr("Back to Source"));
     astBack->setAutoRaise(true);
     astLay->addWidget(m_astLabel);
     astLay->addStretch();
@@ -444,20 +444,20 @@ void ScriptEditor::contextMenuEvent(QContextMenuEvent* _ev) {
 void ScriptEditor::execContextMenu(const QPoint& _globalPos) {
     QMenu menu(this);
     const bool ro = isAstMode(); // AST view: editing entries disabled
-    AXC_MENU_ADD_ACTION_SHORTCUT(menu, "剪切", this, &QPlainTextEdit::cut, QKeySequence::Cut)->setEnabled(!ro);
-    AXC_MENU_ADD_ACTION_SHORTCUT(menu, "复制", this, &QPlainTextEdit::copy, QKeySequence::Copy);
-    AXC_MENU_ADD_ACTION_SHORTCUT(menu, "粘贴", this, &QPlainTextEdit::paste, QKeySequence::Paste)->setEnabled(!ro);
+    AXC_MENU_ADD_ACTION_SHORTCUT(menu, tr("Cut"), this, &QPlainTextEdit::cut, QKeySequence::Cut)->setEnabled(!ro);
+    AXC_MENU_ADD_ACTION_SHORTCUT(menu, tr("Copy"), this, &QPlainTextEdit::copy, QKeySequence::Copy);
+    AXC_MENU_ADD_ACTION_SHORTCUT(menu, tr("Paste"), this, &QPlainTextEdit::paste, QKeySequence::Paste)->setEnabled(!ro);
     menu.addSeparator();
-    AXC_MENU_ADD_ACTION_SHORTCUT(menu, "撤销", this, &QPlainTextEdit::undo, QKeySequence::Undo)->setEnabled(!ro);
-    AXC_MENU_ADD_ACTION_SHORTCUT(menu, "重做", this, &QPlainTextEdit::redo, QKeySequence::Redo)->setEnabled(!ro);
+    AXC_MENU_ADD_ACTION_SHORTCUT(menu, tr("Undo"), this, &QPlainTextEdit::undo, QKeySequence::Undo)->setEnabled(!ro);
+    AXC_MENU_ADD_ACTION_SHORTCUT(menu, tr("Redo"), this, &QPlainTextEdit::redo, QKeySequence::Redo)->setEnabled(!ro);
     menu.addSeparator();
-    menu.addAction("运行", this, [this] { emit runRequested(); })->setEnabled(!ro);
-    menu.addAction("格式化", this, [this] { emit formatRequested(); })->setEnabled(!ro);
+    menu.addAction(tr("Run"), this, [this] { emit runRequested(); })->setEnabled(!ro);
+    menu.addAction(tr("Format"), this, [this] { emit formatRequested(); })->setEnabled(!ro);
     if (isAstMode()) {
-        menu.addAction("返回原文", this, &ScriptEditor::restoreSource);
+        menu.addAction(tr("Back to Source"), this, &ScriptEditor::restoreSource);
     } else {
-        menu.addAction("查看 AST", this, [this] { emit astRequested(); });
-        menu.addAction("查看字节码", this, [this] { emit bcRequested(); });
+        menu.addAction(tr("View AST"), this, [this] { emit astRequested(); });
+        menu.addAction(tr("View Bytecode"), this, [this] { emit bcRequested(); });
     }
     menu.exec(_globalPos);
 }
@@ -490,7 +490,7 @@ void ScriptEditor::showAst(const QString& _ast) {
     closeFindBar();
     delete m_astHl;
     m_astHl = new AsAstHighlighter(m_astView->document());
-    if (m_astLabel) m_astLabel->setText(tr("AST 视图"));
+    if (m_astLabel) m_astLabel->setText(tr("AST View"));
     m_astView->setPlainText(_ast);
     m_astMode = true;
     m_bcMode = false;
@@ -510,7 +510,7 @@ void ScriptEditor::showBc(const QString& _bc) {
     closeFindBar();
     delete m_astHl;
     m_astHl = new AsBcHighlighter(m_astView->document());
-    if (m_astLabel) m_astLabel->setText(tr("字节码视图"));
+    if (m_astLabel) m_astLabel->setText(tr("Bytecode View"));
     m_astView->setPlainText(_bc);
     m_astMode = true;
     m_bcMode = true;
@@ -855,14 +855,14 @@ void ScriptEditor::showExternalChangeBanner() {
         auto* lay = new QHBoxLayout(m_extBar);
         lay->setContentsMargins(10, 2, 6, 2);
         lay->setSpacing(6);
-        auto* lbl = new QLabel(tr("文件已在外部修改"), m_extBar);
+        auto* lbl = new QLabel(tr("File modified externally"), m_extBar);
         lbl->setObjectName(QStringLiteral("extBarLabel"));
         auto* reloadBtn = new QToolButton(m_extBar);
-        reloadBtn->setText(tr("重新加载"));
+        reloadBtn->setText(tr("Reload"));
         reloadBtn->setAutoRaise(true);
         reloadBtn->setCursor(Qt::PointingHandCursor);
         auto* ignoreBtn = new QToolButton(m_extBar);
-        ignoreBtn->setText(tr("忽略"));
+        ignoreBtn->setText(tr("Ignore"));
         ignoreBtn->setAutoRaise(true);
         ignoreBtn->setCursor(Qt::PointingHandCursor);
         lay->addWidget(lbl);
@@ -1628,12 +1628,12 @@ void ScriptEditor::buildFindBar() {
     findRow->setContentsMargins(0, 0, 0, 0);
     findRow->setSpacing(3);
 
-    m_replaceToggle = makeTool(tr("展开替换"), true);
+    m_replaceToggle = makeTool(tr("Toggle Replace"), true);
     m_replaceToggle->setIcon(gui::icons::load(QStringLiteral("chevron-right")));
     m_replaceToggle->setIconSize(QSize(10, 10));
 
     m_findEdit = new QLineEdit(m_findBar);
-    m_findEdit->setPlaceholderText(tr("查找…"));
+    m_findEdit->setPlaceholderText(tr("Find..."));
     m_findEdit->setMinimumWidth(180);
     m_findEdit->setFixedHeight(22);
     m_findEdit->installEventFilter(this);
@@ -1643,18 +1643,18 @@ void ScriptEditor::buildFindBar() {
     m_findCount->setMinimumWidth(36);
     m_findCount->setAlignment(Qt::AlignCenter);
 
-    m_findCase = makeTool(tr("区分大小写"), true);
+    m_findCase = makeTool(tr("Match Case"), true);
     m_findCase->setText(QStringLiteral("Aa"));
-    m_findRegex = makeTool(tr("正则表达式"), true);
+    m_findRegex = makeTool(tr("Regular Expression"), true);
     m_findRegex->setText(QStringLiteral(".*"));
 
-    auto* prevBtn = makeTool(tr("上一个 (Shift+Enter)"));
+    auto* prevBtn = makeTool(tr("Previous (Shift+Enter)"));
     prevBtn->setIcon(gui::icons::load(QStringLiteral("chevron-up")));
     prevBtn->setIconSize(QSize(10, 10));
-    auto* nextBtn = makeTool(tr("下一个 (Enter)"));
+    auto* nextBtn = makeTool(tr("Next (Enter)"));
     nextBtn->setIcon(gui::icons::load(QStringLiteral("chevron-down")));
     nextBtn->setIconSize(QSize(10, 10));
-    auto* closeBtn = makeTool(tr("关闭 (Esc)"));
+    auto* closeBtn = makeTool(tr("Close (Esc)"));
     closeBtn->setIcon(gui::icons::load(QStringLiteral("close")));
     closeBtn->setIconSize(QSize(11, 11));
 
@@ -1673,12 +1673,12 @@ void ScriptEditor::buildFindBar() {
     repLay->setContentsMargins(25, 0, 0, 0);
     repLay->setSpacing(4);
     m_replaceEdit = new QLineEdit(m_replaceRow);
-    m_replaceEdit->setPlaceholderText(tr("替换为…"));
+    m_replaceEdit->setPlaceholderText(tr("Replace with..."));
     m_replaceEdit->setFixedHeight(22);
     m_replaceEdit->installEventFilter(this);
-    auto* repOne = new QPushButton(tr("替换"), m_replaceRow);
+    auto* repOne = new QPushButton(tr("Replace"), m_replaceRow);
     repOne->setFixedHeight(22);
-    auto* repAll = new QPushButton(tr("全部"), m_replaceRow);
+    auto* repAll = new QPushButton(tr("All"), m_replaceRow);
     repAll->setFixedHeight(22);
     repLay->addWidget(m_replaceEdit, 1);
     repLay->addWidget(repOne);

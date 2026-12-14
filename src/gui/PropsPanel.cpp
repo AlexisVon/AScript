@@ -56,17 +56,19 @@ void PropsPanel::show(const QString& _path, QWidget* _parent) {
     auto* general = new QWidget(tabs);
     auto* genLay = new QVBoxLayout(general);
     genLay->setContentsMargins(6, 6, 6, 6);
-    addRow(genLay, "路径", fi.absoluteFilePath(), panel);
-    addRow(genLay, "类型",
-           fi.isDir() ? "文件夹" : fi.suffix().isEmpty() ? "文件"
-                                                         : fi.suffix().toUpper() + " 文件",
+    addRow(genLay, tr("Path"), fi.absoluteFilePath(), panel);
+    addRow(genLay, tr("Type"),
+           fi.isDir() ? tr("Folder") : fi.suffix().isEmpty() ? tr("File")
+                                                             : tr("%1 File").arg(fi.suffix().toUpper()),
            panel);
-    if (!fi.isDir()) addRow(genLay, "大小", human_size(fi.size()), panel);
-    addRow(genLay, "修改时间", fi.lastModified().toString("yyyy-MM-dd HH:mm:ss"), panel);
-    addRow(genLay, "权限",
-           QString(fi.isReadable() ? "可读 " : "只读 ") + (fi.isWritable() ? "可写" : "只写"), panel);
+    if (!fi.isDir()) addRow(genLay, tr("Size"), human_size(fi.size()), panel);
+    addRow(genLay, tr("Modified"), fi.lastModified().toString("yyyy-MM-dd HH:mm:ss"), panel);
+    addRow(genLay, tr("Permissions"),
+           QString(fi.isReadable() ? tr("Readable") : tr("Not readable")) + QStringLiteral(", ") +
+               (fi.isWritable() ? tr("Writable") : tr("Not writable")),
+           panel);
     genLay->addStretch();
-    tabs->addTab(general, "常规");
+    tabs->addTab(general, tr("General"));
 
     // ── page 2: .axp metadata ──
     if (fi.suffix() == "axp") {
@@ -84,21 +86,21 @@ void PropsPanel::show(const QString& _path, QWidget* _parent) {
                 bool isTime;
             };
             static const Field kOuterFields[] = {
-                {"etype", "引擎版本", false},
-                {"vtype", "扩展版本", false},
-                {"time", "编译时间", true},
-                {"file", "源文件", false},
+                {"etype", QT_TR_NOOP("Engine Version"), false},
+                {"vtype", QT_TR_NOOP("Extension Version"), false},
+                {"time", QT_TR_NOOP("Compile Time"), true},
+                {"file", QT_TR_NOOP("Source File"), false},
             };
             static const Field kInnerFields[] = {
-                {"compressed", "压缩", false},
-                {"size", "原始大小", false},
-                {"hintsize", "hint 大小", false},
+                {"compressed", QT_TR_NOOP("Compressed"), false},
+                {"size", QT_TR_NOOP("Original Size"), false},
+                {"hintsize", QT_TR_NOOP("Hint Size"), false},
             };
             auto displayValue = [](const alx::json_value& _val, bool _isTime) -> QString {
                 if (_isTime && _val.is<alx::int_64>())
                     return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(_val.to<alx::int_64>()))
                         .toString("yyyy-MM-dd HH:mm:ss");
-                if (_val.is<bool>()) return _val.to<bool>() ? "是" : "否";
+                if (_val.is<bool>()) return _val.to<bool>() ? tr("Yes") : tr("No");
                 if (_val.is<alx::int_64>()) return QString::number(_val.to<alx::int_64>());
                 if (_val.is<double>()) return QString::number(_val.to<double>());
                 if (_val.is<std::string>()) return QString::fromStdString(_val.to<std::string>());
@@ -111,24 +113,24 @@ void PropsPanel::show(const QString& _path, QWidget* _parent) {
                     const auto& obj = jv.to<alx::json_object>();
                     for (const auto& f : kOuterFields)
                         if (obj.contain(f.key))
-                            addRow(axpLay, f.label, displayValue(obj.value(f.key), f.isTime), panel);
+                            addRow(axpLay, tr(f.label), displayValue(obj.value(f.key), f.isTime), panel);
                     if (obj.contain("info") && obj.value("info").is<alx::json_object>()) {
                         const auto& inner = obj.value("info").to<alx::json_object>();
                         for (const auto& f : kInnerFields)
                             if (inner.contain(f.key))
-                                addRow(axpLay, f.label, displayValue(inner.value(f.key), f.isTime), panel);
+                                addRow(axpLay, tr(f.label), displayValue(inner.value(f.key), f.isTime), panel);
                     }
                 }
             }
-            addRow(axpLay, "模块数", QString::number(v.modules.size()), panel);
+            addRow(axpLay, tr("Modules"), QString::number(v.modules.size()), panel);
         } else {
-            auto* errLabel = new QLabel("解包失败: " + QString::fromStdString(err), axpPage);
+            auto* errLabel = new QLabel(tr("Unpack failed: %1").arg(QString::fromStdString(err)), axpPage);
             errLabel->setStyleSheet("color: #fb4934;");
             errLabel->setWordWrap(true);
             axpLay->addWidget(errLabel);
         }
         axpLay->addStretch();
-        tabs->addTab(axpPage, ".axp 元数据");
+        tabs->addTab(axpPage, tr(".axp Metadata"));
     }
 
     if (fi.suffix() == "axp") {

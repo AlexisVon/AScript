@@ -1,130 +1,130 @@
-# AScript — 基于 AlxLib 的可扩展脚本运行时与 Qt6 IDE
+# AScript — Extensible Script Runtime & Qt6 IDE on AlxLib
 
-[中文](README.md) | [English](README.en.md)
+[English](README.md) | [简体中文](README.zh.md)
 
-AScript 是 [AlxLib](https://github.com/AlexisVon/AlxLib) `alxscpt` 脚本引擎的**扩展运行时封装**与 **Qt6 图形 IDE / 调试器**。底层引擎采用微内核设计（启动时零 IO、零扩展），AScript 在此之上提供开箱即用的核心标准库（`axc-core`）、可插拔原生 `link` 扩展生态、命令行工具（`axc-cli`）、独立调试进程（`axc-runner`）与图形 IDE（`axc-gui`）。
+AScript is the **extended runtime wrapper** and **Qt6 graphical IDE / debugger** built on top of [AlxLib](https://github.com/AlexisVon/AlxLib)'s `alxscpt` script engine. While the underlying engine is a bare microkernel (zero IO, zero extensions at startup), AScript layers a batteries-included core library (`axc-core`), a pluggable native `link` ecosystem, a CLI (`axc-cli`), an out-of-process debugger (`axc-runner`), and a Qt6 IDE (`axc-gui`) on top of it.
 
-核心模式为 **C++ 提供高性能原生能力，脚本在上层编排与调参**。语言本身图灵完备——动态类型、容器、引用参数 `&x`、尾调用优化、模块隔离、`@` / `eval` 反射——运行在字节码 VM 上，并受 `engine_config` 的栈深（默认 1024 帧）、填充量与内存上界约束。CLI 参数与诊断为英文，GUI 与语言参考为中文。
+The core model is **high-performance native libraries in C++, orchestration and parameter tuning in scripts**. The language is Turing-complete — dynamic types, containers, reference parameters `&x`, tail-call optimisation, isolated modules, `@` / `eval` reflection — executing on a bytecode VM bounded by `engine_config` stack depth (1024 frames by default), fill count, and memory limits. CLI flags and diagnostics are English; the GUI and built-in language reference support English and Simplified Chinese (auto-detected from system locale, configurable in Settings).
 
-## 能力版图
+## Capability layers
 
-AScript 将能力按层次组织，按需裁剪或扩展：
+AScript organises its capabilities in layers that can be enabled or extended on demand:
 
-| 层级 | 模块 | 能力说明 |
+| Layer | Modules | What it provides |
 | :--- | :--- | :--- |
-| **引擎内核** | `alxscpt`（AlxLib） | 字节码 VM、语法与类型系统、`&x` 引用参数、`@`/`eval` 反射、`.axp` 字节码编译、原生 `fwrap` / `anyptr` 绑定 |
-| **基础扩展层** | `axc-core`（内置 15 模块） | `global` `io` `sys` `math` `vec` `lst` `map` `str` `regx` `bytes` `hash` `kv` `thd` `fs` `evt`，编译期注册为 `$` 前缀扩展 |
-| **第一扩充区 · 工业与视觉** | `links/cv`、`links/cip` | **`cv`**：静态嵌入 OpenCV 4.14.0（147 算子、11 静态子域、`xform`/`Trace` 坐标溯源、调试器直览图像与矩阵）<br>**`cip`**：EtherNet/IP（CIP）工业 PLC 通信 |
-| **通用连接与 AI 扩充** | `links/net`、`links/ollama` | **`net`**：原始 TCP / UDP 通信（接入引擎 yield 点）<br>**`ollama`**：本地 / 远程 Ollama HTTP API 客户端 |
-| **IDE 与调试层** | `axc-gui` + `axc-runner` | Qt6 IDE（词法高亮、主题预设、内嵌 link 元数据补全、文件树看图、轻量终端）；独立 runner 进程（行/日志/条件断点、单步、快照、多线程调试、handle 视图） |
+| **Engine microkernel** | `alxscpt` (AlxLib) | Bytecode VM, syntax & type system, `&x` reference params, `@`/`eval` reflection, `.axp` bytecode compilation, native `fwrap` / `anyptr` bindings |
+| **Core extensions** | `axc-core` (15 built-ins) | `global` `io` `sys` `math` `vec` `lst` `map` `str` `regx` `bytes` `hash` `kv` `thd` `fs` `evt`, registered as `$`-prefixed functions |
+| **Primary expansion · Industrial & Vision** | `links/cv`, `links/cip` | **`cv`**: statically embeds OpenCV 4.14.0 (147 operators, 11 static sub-areas, `xform`/`Trace` coordinate tracing, live image/matrix previews in debugger)<br>**`cip`**: EtherNet/IP (CIP) industrial PLC communication |
+| **Networking & AI plugins** | `links/net`, `links/ollama` | **`net`**: raw TCP / UDP sockets wired into engine yield points<br>**`ollama`**: local / remote Ollama HTTP API client |
+| **IDE & debugging** | `axc-gui` + `axc-runner` | Qt6 IDE (lexer highlighting, theme presets, embedded link hint completion, image viewer, lightweight terminal); separate runner process (line/log/conditional breakpoints, step, snapshots, multi-thread debugging, handle views) |
 
-![AScript IDE：调试暂停、变量树与帧图像/边缘图双视图](doc/images/ide-debug.png)
+![AScript IDE: paused debugger, variable tree and frame/edge image views](doc/images/ide-debug.png)
 
-![AScript IDE：顶层作用域的完整变量树、图像/矩阵与 trace 视图](doc/images/ide-debug-root.png)
+![AScript IDE: root-scope variable tree with image, matrix and trace views](doc/images/ide-debug-root.png)
 
-## 架构
+## Architecture
 
 ```mermaid
 graph TB
     CLI["axc-cli"]
     GUI["axc-gui (Qt6)"]
     RUNNER["axc-runner"]
-    CORE["axc-core (15 内置扩展)"]
+    CORE["axc-core (15 built-ins)"]
     ENGINE["AlxLib alxscpt"]
     LINKS["links/*.so (cv / cip / net / ollama)"]
     CLI --> CORE --> ENGINE
-    GUI -->|varmap 协议| RUNNER --> CORE
-    ENGINE -. 运行时 link 加载 .-> LINKS
+    GUI -->|varmap protocol| RUNNER --> CORE
+    ENGINE -. runtime link load .-> LINKS
 ```
 
-- **`axc-core`**：共享门面，负责创建 `alxscpt` 引擎并注册 15 组基础 `$` 扩展。
-- **`axc-cli`**：进程内执行，支持运行、编译 `.axp`、格式化、AST 导出、交互式 REPL 与内嵌文档查询。
-- **`axc-gui` / `axc-runner`**：GUI 不直接持有引擎，而是按会话拉起独立无 Qt 的 `axc-runner`，通过 `src/proto` varmap 协议完成执行、断点与变量/视图交互。
-- **`links/`**：可选运行时原生插件（内置 SHA-256 校验的提示元数据），脚本用 `link "..." as ns;` 加载；Linux 位于 `bin/links/`，Windows 平铺于 `bin\`。
+- **`axc-core`**: shared facade that creates an `alxscpt` engine and registers the 15 built-in `$` extension modules.
+- **`axc-cli`**: runs in-process for execution, `.axp` compilation, formatting, AST dumps, interactive REPL, and embedded doc queries.
+- **`axc-gui` / `axc-runner`**: the GUI never holds an engine directly; it spawns a Qt-free `axc-runner` per session and drives execution, breakpoints, and variable/handle views over the `src/proto` varmap protocol.
+- **`links/`**: optional runtime native plugins carrying SHA-256 verified hint metadata, loaded via `link "..." as ns;`. Placed in `bin/links/` on Linux and flat in `bin\` on Windows.
 
-## 特性
+## Features
 
-- **动态类型与容器** — `int`（64 位）、`float`（double）、`bool`、`string`、`bytes`、`null`，以及 `vec`、`lst`、`map`
-- **C/JS 风格语法** — `var` / `def` / `if` / `else` / `for` / `while` / `switch` / `try` / `catch` / `throw`
-- **函数** — 默认参数、引用参数 `&x`、尾调用优化（TCO）、参数解包 `expr[]`
-- **模块与原生链接** — `import "file.axc" as alias`（实例数据隔离）；`link "lib.so" as alias`（运行时加载原生库）
-- **反射** — `@` 名称级间接引用，`eval()` 代码级反射
-- **双通道扩展** — 编译期 `engine::set_extend()` 注册 `$` 扩展；运行时 `link` 插件复用同一套稳定 `fwrap` ABI
-- **多线程** — `$thd_create` 启动隔离引擎实例，`$kv` 提供跨线程共享键值存储
-- **字节码与项目** — 编译为 `.axp`（支持 `--embed` 自包含内联）；`.ax` JSON 管理多文件项目
-- **图形 IDE 与调试** — 词法高亮、主题预设、原型感知补全、内置终端与看图器；独立进程调试器与 handle 视图
+- **Dynamic types & containers** — `int` (64-bit), `float` (double), `bool`, `string`, `bytes`, `null`, plus `vec`, `lst`, `map`
+- **C/JS-style syntax** — `var` / `def` / `if` / `else` / `for` / `while` / `switch` / `try` / `catch` / `throw`
+- **Functions** — default arguments, reference parameters `&x`, tail-call optimisation (TCO), argument spreading `expr[]`
+- **Modules & native linking** — `import "file.axc" as alias` (isolated per instance); `link "lib.so" as alias` (runtime native libraries)
+- **Reflection** — `@` for name-level indirection, `eval()` for code-level reflection
+- **Two extension channels** — compile-time `engine::set_extend()` for `$` functions; runtime `link` plugins over the same stable `fwrap` ABI
+- **Threads** — `$thd_create` launches an isolated engine instance; `$kv` provides shared cross-thread key-value storage
+- **Compilation & projects** — compile to `.axp` bytecode (with `--embed` self-contained inlining); `.ax` JSON multi-file projects
+- **IDE & debugger** — lexer highlighting, theme presets, prototype-aware completion, built-in terminal & image viewer; out-of-process debugger with handle views
 
-## 嵌入与扩展
+## Embedding and extensions
 
-宿主只持有 `engine` 一个对象：`exec()` 跑源码或 `.axp`，`compile()` 出产物（带版本校验，可脱离源码分发），`reset()` 回收一次运行的残留状态。
+The host holds a single `engine` object: `exec()` runs source or `.axp`, `compile()` emits version-gated bytecode distributable without source, and `reset()` reclaims state from a previous run.
 
 ```cpp
 #include "ascript.h"
 
 using namespace alx::script;
 
-engine* eng = engine::create();                  // 内核启动时没有任何 IO、没有任何扩展
+engine* eng = engine::create();                  // no IO, no extension functions at startup
 eng->set_extend("$double", [](fwrap& _f) {       // native_func = void (*)(fwrap&)
     _f.freturn(_f[0].to<double>() * 2.0);
 });
 
-engine::result rst = eng->exec("demo.axc");      // demo.axc 里可以直接写 $double(21)
+engine::result rst = eng->exec("demo.axc");      // demo.axc may now call $double(21)
 if (rst.error != error_type::NoError) {
     fprintf(stderr, "run failed: %s\n", error_type_name(rst.error));
 }
-delete eng;                                      // 非单例，调用方负责销毁
+delete eng;                                      // not a singleton: the caller deletes it
 ```
 
-`fwrap` 是双向的：
+`fwrap` is bidirectional:
 
-| 方向 | 接口 |
+| Direction | Interface |
 | :--- | :--- |
-| 脚本 → C++ | `f.size()` / `f[i]` 取参；裸变量名作实参时是脚本变量的别名，写回脚本可见 |
-| C++ → 脚本 | `freturn(v)` 回值；`iload("a.b")` 取槽地址直接写；`call(fn, args)` 回调脚本函数；`raise(info)` 抛脚本异常 |
-| C++ 对象 | `bind(rid, name, desc, view)` 以 `anyptr` 句柄交给脚本，布局对脚本不可见，调试器按 `desc` / `view` 渲染 |
+| script → C++ | `f.size()` / `f[i]` for arguments; a bare variable name arrives as an alias of the script variable, so writes are visible to the script |
+| C++ → script | `freturn(v)` sets the return value; `iload("a.b")` obtains a writable slot address; `call(fn, args)` invokes a script function; `raise(info)` throws a script exception |
+| C++ objects | `bind(rid, name, desc, view)` exposes a C++ object as an opaque `anyptr` handle rendered by the debugger via `desc` / `view` |
 
-`anyptr` 提供两种持有模式：`anyptr_ex<T>::make()` 为**实体**（脚本复制即克隆，天然隔离），`make_ref()` 为**引用**（共享计数，末位持有者析构）。任意 C++ 类型一次模板注册即可挂载，无需 IDL 或代码生成。
+`anyptr` supports two ownership modes: `anyptr_ex<T>::make()` for **value entities** (cloned on script copy, naturally isolated) and `make_ref()` for **shared references** (reference-counted, destroyed by the last holder). Any C++ type attaches via a single template registration — no IDL or code generator required.
 
-运行时插件（`link`）复用同一套接口，区别只在加载时机：
+Runtime plugins (`link`) use the exact same call interface; only the load time differs:
 
 ```js
-link "net" as net;                               // 引擎 dlopen：alexis_script_load/create/release/unload
+link "net" as net;                               // engine dlopen(): alexis_script_load/create/release/unload
 var s = net.open("tcp_client", "127.0.0.1:39731");
 ```
 
-引擎单线程、不重入；一个实例一次跑在一个线程上，`$thd_create` 起的是独立引擎实例。
+An engine instance is single-threaded and non-reentrant; `$thd_create` spawns a separate engine instance per thread.
 
-## 项目结构
+## Repository layout
 
 ```
 AScript/
 ├── src/
-│   ├── core/           # axc-core 共享库：引擎门面 + 15 个内置扩展 + link 元数据解析
+│   ├── core/           # axc-core shared library: engine facade + 15 built-ins + link metadata reader
 │   │   └── impl/       # global io sys math vec lst map str regx bytes hash kv thd fs evt
-│   ├── cli/            # axc-cli：运行 / 编译 / 格式化 / AST / REPL
-│   ├── runner/         # axc-runner：一次会话一个进程，无 Qt
-│   ├── proto/          # GUI ↔ runner 的 varmap 协议
-│   └── gui/            # axc-gui：Qt6 Widgets IDE
-├── links/              # 可选原生 link 插件：cv / cip / net / ollama
-├── lib/alxlib/         # vendored AlxLib 头文件与文档（二进制从 release 取）
-├── lib/opencv/         # 可选静态 OpenCV 4.14.0 构建说明
-├── res/core/           # 编译期嵌入的 JSON / Markdown 文档
-├── res/gui/            # Qt 资源：主题、图标、字体
-├── test/               # CLI / runner / GUI / link 回归测试
-├── tools/              # gen_res.py、md2js.py、pack_meta.py
-├── doc/                # 开发者文档与 IDE 截图
-├── msvc/               # Windows Visual Studio 工程
+│   ├── cli/            # axc-cli: run / compile / format / AST / REPL
+│   ├── runner/         # axc-runner: one process per session, no Qt
+│   ├── proto/          # varmap protocol between GUI and runner
+│   └── gui/            # axc-gui: Qt6 Widgets IDE
+├── links/              # optional runtime plugins: cv / cip / net / ollama
+├── lib/alxlib/         # vendored AlxLib headers and docs (binaries come from a release)
+├── lib/opencv/         # build notes for optional static OpenCV 4.14.0
+├── res/core/           # JSON / Markdown docs embedded at build time
+├── res/gui/            # Qt resources: theme, icons, font
+├── test/               # CLI / runner / GUI / link test suites
+├── tools/              # gen_res.py, md2js.py, pack_meta.py
+├── doc/                # developer docs and IDE screenshots
+├── msvc/               # Windows Visual Studio projects
 └── CMakeLists.txt
 ```
 
-## 快速开始
+## Quickstart
 
-### 下载预编译包（Linux x64）
+### Download prebuilt packages (Linux x64)
 
-从 [Releases](https://github.com/AlexisVon/AScript/releases) 下载对应包并用同目录 `.sha256` 校验：
+Download from [Releases](https://github.com/AlexisVon/AScript/releases) and verify with the accompanying `.sha256`:
 
-- **动态完整包**（`ascript-1.2.0-linux-x64.tar.gz`）：含 `axc-gui`、`axc-cli`、`axc-runner`、`libaxc-core.so.2`、`alxlib/` 与全部 4 个 `links/`（`cv`/`cip`/`net`/`ollama`）。要求 `glibc >= 2.38`；运行 `axc-gui` 需系统已安装 Qt 6（`>= 6.4`，Core / Widgets / Svg）。
-- **静态单文件 CLI**（`ascript-1.2.0-cli-static-linux-x64.tar.gz`）：独立 `axc-cli`，无 AlxLib / Qt 依赖（`glibc >= 2.38`）。
+- **Dynamic full bundle** (`ascript-1.2.0-linux-x64.tar.gz`): includes `axc-gui`, `axc-cli`, `axc-runner`, `libaxc-core.so.2`, `alxlib/`, and all 4 `links/` (`cv`/`cip`/`net`/`ollama`). Requires `glibc >= 2.38`; running `axc-gui` requires system Qt 6 (`>= 6.4`, Core / Widgets / Svg).
+- **Static standalone CLI** (`ascript-1.2.0-cli-static-linux-x64.tar.gz`): single-binary `axc-cli` with no AlxLib or Qt dependencies (`glibc >= 2.38`).
 
 ```bash
 tar -xzf ascript-1.2.0-linux-x64.tar.gz && cd ascript-1.2.0-linux-x64
@@ -132,22 +132,22 @@ tar -xzf ascript-1.2.0-linux-x64.tar.gz && cd ascript-1.2.0-linux-x64
 ./axc-gui
 ```
 
-### 从源码构建
+### Build from source
 
-依赖：
+Dependencies:
 
-| 依赖 | 版本 |
+| Dependency | Version |
 | :--- | :--- |
-| C++ 编译器 | GCC / Clang（C++17） |
+| C++ compiler | GCC / Clang (C++17) |
 | CMake | ≥ 3.19 |
-| Qt 6 | ≥ 6.4（Core, Widgets, Svg；仅 GUI；Windows 用 6.8.3 MSVC 2022 包验证） |
-| Python 3 | 资源与 link 元数据编译 |
-| OpenCV | 4.14.0（可选，仅 `links/cv`） |
+| Qt 6 | ≥ 6.4 (Core, Widgets, Svg; GUI only; verified on Windows with Qt 6.8.3 MSVC 2022) |
+| Python 3 | resource and link metadata compilation |
+| OpenCV | 4.14.0 (optional, `links/cv` only) |
 
-AScript 链接 AlxLib 共享库。从 [AlxLib v2.2.0](https://github.com/AlexisVon/AlxLib/releases/tag/v2.2.0) 下载 Linux 包，校验后解包到 `lib/alxlib/`：
+AScript links against AlxLib shared libraries. Download the Linux package of [AlxLib v2.2.0](https://github.com/AlexisVon/AlxLib/releases/tag/v2.2.0), verify it, and unpack it into `lib/alxlib/`:
 
 ```bash
-# 在仓库根目录，将 AlxLib 包与 .sha256 放到当前目录
+# From the repository root; place the AlxLib archive and .sha256 here
 sha256sum -c AlxLib-2.2.0-linux-x64-gfa9c1f4.tar.gz.sha256
 tar -xzf AlxLib-2.2.0-linux-x64-gfa9c1f4.tar.gz -C lib/alxlib --strip-components=1
 mkdir -p bin/alxlib && cp -a lib/alxlib/bin/. bin/alxlib/
@@ -155,179 +155,179 @@ mkdir -p bin/alxlib && cp -a lib/alxlib/bin/. bin/alxlib/
 cmake -B build -DASCRIPT_OPT_LEVEL=2
 cmake --build build -j7
 
-# 冒烟：应打印 ok
+# Smoke test: prints ok
 ./bin/axc-cli -e '$io_print("ok\n");'
 ```
 
-产物输出到 `bin/`：`axc-cli`、`axc-gui`、`axc-runner`、`libaxc-core.so`、`bin/alxlib/*.so`；加 `-DBUILD_LINKS=ON` 会同时生成 `bin/links/*.so`。没有 Qt 时可加 `-DBUILD_GUI=OFF` 只编 CLI 与 runner。
+Outputs land in `bin/`: `axc-cli`, `axc-gui`, `axc-runner`, `libaxc-core.so`, `bin/alxlib/*.so`; add `-DBUILD_LINKS=ON` to build `bin/links/*.so`. Without Qt, pass `-DBUILD_GUI=OFF` to build only CLI and runner.
 
 ### Windows / MSVC
 
-使用 `msvc/AScript.slnx`（Visual Studio 2022，x64）：
+Use `msvc/AScript.slnx` (Visual Studio 2022, x64):
 
-- 安装 Qt VS Tools 与 Qt 6.8.3 MSVC 2022 64-bit（`AxcGui` 需 `core;gui;widgets;svg`）。
-- 将 AlxLib Windows 发行包解压至 `lib/alxlib/`（`lib/*.lib` 供链接，`bin/*.dll` 放至 `bin\` 运行）。
-- `msvc/` 含 `AxcCli`、`AxcCore`、`AxcGui`、`AxcRunner` 及 `Cip`、`Cv`、`Net`、`Ollama` 四个 link 工程；`Cv` 使用静态 OpenCV 树 `lib/opencv/win-x64/`（见 [`lib/opencv/README.md`](lib/opencv/README.md)）。
-- Windows 沿用平铺布局，所有 DLL 与 link 模块（`Cip.dll` / `Cv.dll` / `Net.dll` / `Ollama.dll`）统一输出到 `bin\`。
+- Install Qt VS Tools and Qt 6.8.3 MSVC 2022 64-bit (`AxcGui` needs `core;gui;widgets;svg`).
+- Unpack the AlxLib Windows release into `lib/alxlib/` (`lib/*.lib` for linking, `bin/*.dll` copied into `bin\` at runtime).
+- `msvc/` includes `AxcCli`, `AxcCore`, `AxcGui`, `AxcRunner`, and the four link projects `Cip`, `Cv`, `Net`, `Ollama`; `Cv` links the static OpenCV tree at `lib/opencv/win-x64/` (see [`lib/opencv/README.md`](lib/opencv/README.md)).
+- Windows uses a flat layout: every DLL and link module (`Cip.dll` / `Cv.dll` / `Net.dll` / `Ollama.dll`) outputs to `bin\`.
 
-### CMake 选项
+### CMake options
 
-| 选项 | 默认 | 说明 |
+| Option | Default | Meaning |
 | :--- | :--- | :--- |
-| `BUILD_CLI` | `ON` | 构建 `axc-cli` |
-| `BUILD_GUI` | `ON` | 构建 Qt6 GUI |
-| `BUILD_RUNNER` | `ON` | 构建 `axc-runner` |
-| `BUILD_LINKS` | `OFF` | 构建 `links/*.so`（`cv` 需要静态 OpenCV 4.14.0） |
-| `BUILD_REPLAY` | `OFF` | 构建 `axc-replay` 协议测试驱动 |
-| `BUILD_GUI_TESTS` | `OFF` | 构建 Qt session 与 hint 测试 |
-| `CLI_STATIC` | `OFF` | CLI 静态链接核心与 AlxLib（发布单文件 CLI 用） |
-| `ASCRIPT_OPT_LEVEL` | `2` | 优化级别（0/1/2/3） |
-| `ASCRIPT_SPLIT_DEBUG` | `OFF` | 分离 `.debug` 符号 |
+| `BUILD_CLI` | `ON` | build `axc-cli` |
+| `BUILD_GUI` | `ON` | build the Qt6 GUI |
+| `BUILD_RUNNER` | `ON` | build `axc-runner` |
+| `BUILD_LINKS` | `OFF` | build `links/*.so` (`cv` requires static OpenCV 4.14.0) |
+| `BUILD_REPLAY` | `OFF` | build `axc-replay` protocol test driver |
+| `BUILD_GUI_TESTS` | `OFF` | build Qt session and hint tests |
+| `CLI_STATIC` | `OFF` | link CLI statically against core and AlxLib (standalone CLI release) |
+| `ASCRIPT_OPT_LEVEL` | `2` | optimisation level (0/1/2/3) |
+| `ASCRIPT_SPLIT_DEBUG` | `OFF` | split debug info into `.debug` files |
 
-### 运行与 CLI 选项
+### Running & CLI options
 
-产物自带干净的 `$ORIGIN` / `$ORIGIN/alxlib` `RUNPATH`，直接运行无需设置 `LD_LIBRARY_PATH`。
+Artifacts embed a clean `$ORIGIN` / `$ORIGIN/alxlib` `RUNPATH`, so running directly requires no `LD_LIBRARY_PATH`.
 
-| 选项 | 说明 |
+| Option | Meaning |
 | :--- | :--- |
-| `<file.axc>` / `<proj.ax>` | 运行脚本或项目（默认模式） |
-| `-c` | 编译为 `.axp`（默认 `<file>.axp` 或 `.ax` 的 `out` 目录） |
-| `-o <path>` | 编译输出路径（配合 `-c`） |
-| `--embed` | 自包含编译：内联全部 import（配合 `-c`） |
-| `-x` | 执行源码或 `.axp` |
-| `-j` | 打印 AST |
-| `-f` / `--fmt` | 格式化源码 |
-| `-e <code>` | 执行内联代码（可配合 `-c` / `-j`） |
-| `-i` | 交互式 REPL |
-| `-p <dir>` | 追加搜索路径（可重复） |
-| `--ret` | 打印脚本返回值 |
-| `-v` | 打印引擎兼容版本（`axc-1.0.0`） |
-| `--doc [regex]` | 打印扩展函数手册（正则过滤） |
-| `--toc [regex]` | 仅列出扩展函数名 |
-| `--lang [regex]` | 打印内嵌语言参考（正则过滤章节） |
-| `--overflow-check` | 开启整数溢出检测 |
-| `--max-stack N` | 最大栈深（0 = 不限） |
-| `--max-vecfill N` | 单条语句的填充上限 |
-| `--debug` / `--no-debug` | 记录 / 忽略位置信息（影响 trace 行号） |
-| `--hook` / `--no-hook` | 开启 / 关闭 trap 断点打印 |
+| `<file.axc>` / `<proj.ax>` | run a script or project (default mode) |
+| `-c` | compile to `.axp` (default `<file>.axp` or `.ax` `out` dir) |
+| `-o <path>` | compile output path (with `-c`) |
+| `--embed` | self-contained compile: inline all imports (with `-c`) |
+| `-x` | execute source or `.axp` |
+| `-j` | print the AST |
+| `-f` / `--fmt` | format source |
+| `-e <code>` | execute inline code (also with `-c` / `-j`) |
+| `-i` | interactive REPL |
+| `-p <dir>` | append a search path (repeatable) |
+| `--ret` | print the script's return value |
+| `-v` | print engine compatibility version (`axc-1.0.0`) |
+| `--doc [regex]` | print the extension manual (regex filter) |
+| `--toc [regex]` | list extension function names only |
+| `--lang [regex]` | print the embedded language reference (regex chapter filter) |
+| `--overflow-check` | enable integer overflow checks |
+| `--max-stack N` | maximum stack depth (0 = unlimited) |
+| `--max-vecfill N` | fill limit per statement |
+| `--debug` / `--no-debug` | record / omit source positions (affects trace line numbers) |
+| `--hook` / `--no-hook` | enable / disable trap breakpoint printing |
 
 ```bash
-./bin/axc-cli script.axc                       # 运行
-./bin/axc-cli -c script.axc                    # 编译为 .axp
-./bin/axc-cli -x script.axp                    # 执行字节码
-./bin/axc-cli -j script.axc                    # 打印 AST
-./bin/axc-cli -e 'return 1 + 2;' --ret         # 打印返回值
+./bin/axc-cli script.axc                       # run
+./bin/axc-cli -c script.axc                    # compile to .axp
+./bin/axc-cli -x script.axp                    # execute bytecode
+./bin/axc-cli -j script.axc                    # print AST
+./bin/axc-cli -e 'return 1 + 2;' --ret         # print return value
 ./bin/axc-cli -i                               # REPL
-./bin/axc-cli --doc str_                       # 扩展函数手册
-./bin/axc-cli --lang                           # 语言参考
-./bin/axc-gui [script.axc | myproject.ax]      # 启动 Qt6 IDE
+./bin/axc-cli --doc str_                       # extension manual
+./bin/axc-cli --lang                           # language reference
+./bin/axc-gui [script.axc | myproject.ax]      # launch Qt6 IDE
 ```
 
-项目文件 `myproject.ax`（相对路径按 `.ax` 所在目录解析）：
+Project file `myproject.ax` (relative paths resolve against the `.ax` directory):
 
 ```json
 { "name": "myproject", "main": "main.axc", "path": ["lib"] }
 ```
 
-| 键 | 说明 |
+| Key | Meaning |
 | :--- | :--- |
-| `main` | 必需，入口脚本 |
-| `name` | 显示名，缺省取 `.ax` 文件名 |
-| `out` | 编译输出目录（空 = 每次选择） |
-| `path` | `import` / `link` 搜索路径数组 |
-| `docpath` | 仅 IDE 补全用的提示目录 |
-| `hint` | hint JSON 文件 |
-| `engine` | 引擎参数对象（CLI 参数可覆盖） |
-| `hook` / `hook_freq` | 调试 hook 开关与频率 |
+| `main` | required entry script |
+| `name` | display name (defaults to `.ax` filename) |
+| `out` | compile output dir (empty = prompt each time) |
+| `path` | `import` / `link` search paths |
+| `docpath` | hint-only dirs for IDE completion |
+| `hint` | hint JSON file |
+| `engine` | engine settings object (overridden by CLI flags) |
+| `hook` / `hook_freq` | debug hook toggle and frequency |
 
-![AScript IDE：编辑器、调试面板、输出与性能](doc/images/ide.png)
+![AScript IDE: editor, debug panels, output and performance](doc/images/ide.png)
 
-### 语言速览
+### Language tour
 
 ```js
 def greet(name = "World") {
     return "Hello, " + name + "!";
 }
 
-// 引用参数：直接修改调用方变量
+// Reference parameter: mutates the caller's variable in place
 def inc(&x) { x = x + 1; }
 var n = 41;
 inc(n);
 $io_print("%1, n = %2\n", greet("AScript"), n);
 
-// 容器与遍历
+// Containers & iteration
 var fruits = vec["apple", "banana", "cherry"];
 for (var f : fruits) {
     $io_print("%1\n", f);
 }
 
-// 多线程与异常处理
+// Threads & exceptions
 var tid = $thd_create("$io_print(\"Hello from thread!\\n\");");
 $thd_join(tid);
 
 try {
-    var x = int("not_a_number");   // 非数字抛异常
+    var x = int("not_a_number");   // throws on non-numeric input
 } catch (e) {
     $io_print("Error: %1\n", e);
 }
 ```
 
-几个特色语法：
+Less common constructs:
 
 ```js
-// $ 前缀：宿主注册的扩展函数，与脚本自身命名空间隔离
+// $ prefix: host-registered extensions, isolated from script identifiers
 $io_print("sqrt(144) = %1\n", $math_sqrt(144));
 
-// expr[]：将容器展开为实参（仅限末尾实参位）
+// expr[]: spread a container into arguments (last argument position only)
 def add3(a, b, c) { return a + b + c; }
-$io_print("%1\n", add3([1, 2, 3][]));                     // vec 按序展开
-$io_print("%1\n", add3(map{"c": 3, "a": 1, "b": 2}[]));   // map 按参数名匹配
+$io_print("%1\n", add3([1, 2, 3][]));                     // vec spreads positionally
+$io_print("%1\n", add3(map{"c": 3, "a": 1, "b": 2}[]));   // map matches by parameter name
 
-// @ 反射：按字符串名称调用函数
+// @ reflection: invoke a function by its string name
 def add(a, b) { return a + b; }
 def mul(a, b) { return a * b; }
 var op = map{"+": "add", "*": "mul"}["*"];
 $io_print("%1\n", @op(3, 4));                             // 12
 ```
 
-### 测试
+### Tests
 
 ```bash
-bash test/cli/test.sh          # CLI / 语言 / 容器 / 线程
-bash test/runner/run.sh        # 需 -DBUILD_REPLAY=ON
-bash test/gui/run.sh           # 需 -DBUILD_GUI_TESTS=ON
-bash test/cli/libpaths/run.sh  # {script} 与 axp search_paths
-bash test/cli/cip/run.sh       # EtherNet/IP，无需硬件
-bash test/cli/net/run.sh       # 原始 TCP/UDP，无需硬件
-bash test/cli/cv/run.sh        # 需 -DBUILD_LINKS=ON 与 OpenCV
+bash test/cli/test.sh          # CLI / language / containers / threads
+bash test/runner/run.sh        # requires -DBUILD_REPLAY=ON
+bash test/gui/run.sh           # requires -DBUILD_GUI_TESTS=ON
+bash test/cli/libpaths/run.sh  # {script} and axp search_paths
+bash test/cli/cip/run.sh       # EtherNet/IP, no hardware needed
+bash test/cli/net/run.sh       # raw TCP/UDP, no hardware needed
+bash test/cli/cv/run.sh        # requires -DBUILD_LINKS=ON and OpenCV
 ```
 
-### 文档
+### Documentation
 
-- 语言参考：[`res/core/lang.md`](res/core/lang.md)（中文，编译期内嵌；`./bin/axc-cli --lang [regex]`）
-- 扩展函数手册：`./bin/axc-cli --doc [regex]`（`--toc` 仅列名字）
-- 库路径与 `.axp` 搜索路径：[`doc/library-paths.md`](doc/library-paths.md)
-- 调试器 handle 视图协议：[`doc/view-protocol.md`](doc/view-protocol.md)
-- 提示补全契约：[`doc/hint-contract.md`](doc/hint-contract.md)
+- Language reference: [`res/core/lang.md`](res/core/lang.md) (Chinese, embedded at build time; `./bin/axc-cli --lang [regex]`)
+- Extension manual: `./bin/axc-cli --doc [regex]` (`--toc` lists names only)
+- Library paths and `.axp` search paths: [`doc/library-paths.md`](doc/library-paths.md)
+- Debugger handle-view protocol: [`doc/view-protocol.md`](doc/view-protocol.md)
+- Completion hint contract: [`doc/hint-contract.md`](doc/hint-contract.md)
 
-### 安全边界
+### Security boundary
 
-AScript 是开发与编排工具，**不是沙箱**。脚本可通过 `$sys_exec`、`$fs_*` 及 `link` 插件访问宿主机、文件系统与网络。需要在受限沙箱中执行不可信脚本时，请使用 [AlxRun](https://github.com/AlexisVon/AlxRun)。
+AScript is a development and orchestration tool, **not a sandbox**. Scripts can reach the host, filesystem, and network via `$sys_exec`, `$fs_*`, and `link` plugins. To run untrusted scripts inside a confined sandbox, use [AlxRun](https://github.com/AlexisVon/AlxRun).
 
-## 相关项目
+## The stack
 
-四个仓库，同一内核：
+Four repositories, one engine:
 
-| 仓库 | 定位 |
+| Repository | Role |
 | :--- | :--- |
-| **[AlxLib](https://github.com/AlexisVon/AlxLib)** | 底层基础设施库：基础类型、加密、压缩、网络、SQLite 与 `alxscpt` 引擎源头 |
-| **[AlxScpt](https://github.com/AlexisVon/AlxScpt)** | 从 AlxLib 抽离的零外部依赖 C++11+ 引擎：单头文件 `ascript.h`、内嵌 LZ4、`.axp` + AES-256-GCM |
-| **[AlxRun](https://github.com/AlexisVon/AlxRun)** | 构建在 AlxScpt 上的编译期闭合 MCP 沙箱：无 shell、无网络、无子进程 |
-| **[AScript](https://github.com/AlexisVon/AScript)** | AlxLib `alxscpt` 的扩展运行时封装与 Qt6 IDE / 调试器：内置 15 组基础扩展，首推工业视觉与 PLC（`cv`/`cip`）并含网络与 AI（`net`/`ollama`）插件 |
+| **[AlxLib](https://github.com/AlexisVon/AlxLib)** | Foundation library — base types, crypto, compression, networking, SQLite, and the upstream `alxscpt` engine |
+| **[AlxScpt](https://github.com/AlexisVon/AlxScpt)** | Standalone zero-external-dependency C++11+ engine extracted from AlxLib: single `ascript.h`, embedded LZ4, `.axp` + AES-256-GCM |
+| **[AlxRun](https://github.com/AlexisVon/AlxRun)** | Compile-time closed MCP sandbox built on AlxScpt — no shell, no network, no subprocesses |
+| **[AScript](https://github.com/AlexisVon/AScript)** | Extended runtime wrapper and Qt6 IDE / debugger for AlxLib `alxscpt` — 15 built-in extensions, industrial vision & PLC (`cv`/`cip`) as primary expansion, plus networking & AI (`net`/`ollama`) plugins |
 
-## 许可
+## License
 
 MIT License. Copyright (c) 2026 AlexisVon.
 
-第三方组件与许可全文见 [THIRD-PARTY.md](THIRD-PARTY.md) 与 [`licenses/`](licenses/)；AlxLib 自身清单位于 `lib/alxlib/THIRD-PARTY.md`。
-贡献前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 并签署 DCO。
+Third-party components and full licence texts are in [THIRD-PARTY.md](THIRD-PARTY.md) and [`licenses/`](licenses/); AlxLib maintains its own list in `lib/alxlib/THIRD-PARTY.md`.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and sign the DCO before contributing.

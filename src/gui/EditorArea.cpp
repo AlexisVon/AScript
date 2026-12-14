@@ -58,9 +58,9 @@ EditorArea::EditorArea(QWidget* parent)
         const int idx = tabBar()->tabAt(_pos);
         if (idx < 0) return;
         QMenu menu(this);
-        QAction* closeAct = menu.addAction("关闭");
-        QAction* closeOthers = menu.addAction("关闭其他");
-        QAction* closeAll = menu.addAction("关闭所有");
+        QAction* closeAct = menu.addAction(tr("Close"));
+        QAction* closeOthers = menu.addAction(tr("Close Others"));
+        QAction* closeAll = menu.addAction(tr("Close All"));
         QAction* picked = menu.exec(tabBar()->mapToGlobal(_pos));
         if (picked == closeAct) {
             closeTab(idx);
@@ -114,7 +114,8 @@ bool EditorArea::closeTab(int _index) {
     auto& doc = docOf(w);
     if (doc.dirty) {
         auto ret = QMessageBox::question(
-            this, "未保存", QString("保存 %1 的更改？").arg(doc.path.isEmpty() ? tr("未命名文档") : doc.path),
+            this, tr("Unsaved Changes"),
+            tr("Save changes to %1?").arg(doc.path.isEmpty() ? tr("Untitled") : doc.path),
             QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
         if (ret == QMessageBox::Cancel) return false;
         if (ret == QMessageBox::Yes) {
@@ -213,7 +214,7 @@ ScriptEditor* EditorArea::newDocument() {
     ScriptEditor* ed = new ScriptEditor(this);
     ed->setHintProvider(m_hints);
     m_docs.append({ed, QString(), {}, false});
-    addTab(ed, QString("未命名 %1.axc").arg(m_untitledSeq++));
+    addTab(ed, tr("Untitled %1.axc").arg(m_untitledSeq++));
     setTabIcon(indexOf(ed), gui::icons::fileIcon(QStringLiteral("axc")));
     connect(ed, &QPlainTextEdit::textChanged, this, [this, ed] {
         auto& doc = docOf(ed);
@@ -278,7 +279,7 @@ void EditorArea::openReadonly(const QString& _title, const QString& _text, ViewK
     m_docs.append(doc);
     const int idx = addTab(view, _title);
     setTabIcon(idx, gui::icons::load(QStringLiteral("lock")));
-    setTabToolTip(idx, tr("只读") + (_filePath.isEmpty() ? QString() : QStringLiteral(": ") + _filePath));
+    setTabToolTip(idx, tr("Read-only") + (_filePath.isEmpty() ? QString() : QStringLiteral(": ") + _filePath));
     setCurrentWidget(view);
     updateWelcome();
     emit documentsChanged();
@@ -323,7 +324,7 @@ bool EditorArea::saveAsCurrent() {
     if (!ed) return false;
     auto& doc = docOf(ed);
     const QString path = QFileDialog::getSaveFileName(
-        this, "另存为", doc.path, QStringLiteral("AScript (*.axc *.ax *.json *.txt *.md);;所有文件 (*)"));
+        this, tr("Save As"), doc.path, tr("AScript (*.axc *.ax *.json *.txt *.md);;All Files (*)"));
     if (path.isEmpty()) return false;
     doc.path = path;
     ed->setFilePath(path);
@@ -415,7 +416,7 @@ bool EditorArea::writeDoc(Doc& _doc, ScriptEditor* _ed) {
     QFile f(_doc.path);
     if (!f.open(QIODevice::WriteOnly)) {
         if (!abs.isEmpty()) watchPath(abs);
-        QMessageBox::warning(this, "保存失败", "无法写入 " + _doc.path);
+        QMessageBox::warning(this, tr("Save Failed"), tr("Unable to write %1").arg(_doc.path));
         return false;
     }
     f.write(_ed->toPlainText().toUtf8());

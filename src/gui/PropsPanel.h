@@ -6,8 +6,8 @@
 class EmbedWidget;
 
 // PropsPanel — tabbed file property panel (EmbedWidget popup).
-// Page 1 "常规": path/type/size/modified/permissions.
-// Page 2 ".axp 元数据": engine metadata table (only for .axp files).
+// Page 1 "General": path/type/size/modified/permissions.
+// Page 2 ".axp Metadata": engine metadata table (only for .axp files).
 class PropsPanel : public QWidget {
     Q_OBJECT
 

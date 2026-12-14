@@ -69,10 +69,10 @@ public:
     void hideExternalChangeBanner();
 
 signals:
-    void runRequested(); // "运行" in the context menu
-    void astRequested(); // "查看 AST" / "返回原文" in the context menu
-    void bcRequested(); // "查看字节码" / "返回原文" in the context menu
-    void formatRequested(); // "格式化" — engine prtfmt on the doc text
+    void runRequested(); // "Run" in the context menu
+    void astRequested(); // "View AST" / "Back to Source" in the context menu
+    void bcRequested(); // "View Bytecode" / "Back to Source" in the context menu
+    void formatRequested(); // "Format" — engine prtfmt on the doc text
     void breakpointToggled(int _row); // gutter click, 1-based row
     void breakpointsRelocated(const QMap<int, int>& _oldToNew); // line edits shifted/removed rows
     void reloadRequested(); // user clicked reload on the external-change banner
@@ -132,7 +132,7 @@ private:
     QWidget* lineNumberArea;
     QSyntaxHighlighter* m_highlighter; // owned; default AsHighlighter, swappable
     QPlainTextEdit* m_astView; // read-only overlay in AST mode
-    QWidget* m_astBar = nullptr; // "AST / 字节码视图 / 返回原文" banner above the dump
+    QWidget* m_astBar = nullptr; // "AST / Bytecode View / Back to Source" banner above the dump
     QLabel* m_astLabel = nullptr;
     QSyntaxHighlighter* m_astHl = nullptr;
     CompletionPopup* m_popup = nullptr;

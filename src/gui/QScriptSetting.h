@@ -51,12 +51,13 @@ private:
 
     Ui::QScriptSetting* ui;
     QWidget* m_mask = nullptr; // dim overlay while open (lock-window pattern)
-    QToolButton* m_navButtons[6]; // 编辑器/输出/快捷键/代码提示/运行/库
+    QToolButton* m_navButtons[6]; // Editor/Output/Shortcuts/Completion/Run/Libraries
     // editor page
     QComboBox* m_fontBox = nullptr;
     QSpinBox* m_fontSize = nullptr;
     QComboBox* m_themeBox = nullptr;
     QComboBox* m_uiScale = nullptr; // whole-UI scale; restart to apply
+    QComboBox* m_uiLang = nullptr; // UI language; restart to apply
     QCheckBox* m_formatOnSave = nullptr;
     // output page
     QSpinBox* m_outputSize = nullptr;

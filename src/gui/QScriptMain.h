@@ -57,7 +57,7 @@ public:
     void openFileDialog();
     void openDirDialog();
     void openProjectDialog();
-    void openProject(const QString& _axPath); // .ax argument / 打开项目
+    void openProject(const QString& _axPath); // .ax argument / Open Project
     void openRecent(const QString& _path); // welcome list: file or folder
     void openAxpView(const QString& _path); // read-only .axp dock (T10)
     void newDocument();
@@ -189,7 +189,7 @@ private:
     QTreeWidget* m_debugStack = nullptr; // call stack, innermost first
     QTreeWidget* m_debugTree = nullptr; // ent/link module tree
     QTreeWidget* m_threadTree = nullptr; // paused threads, main as the root
-    QLabel* m_threadLabel = nullptr; // "N/M 已捕获"
+    QLabel* m_threadLabel = nullptr; // "N/M captured"
     QDockWidget* m_bpDock = nullptr; // scoped breakpoint manager dock
     QLabel* m_bpHint = nullptr; // scope + count summary
     QTreeWidget* m_bpTree = nullptr; // breakpoint manager list

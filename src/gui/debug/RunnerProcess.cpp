@@ -65,7 +65,7 @@ RunnerProcess::RunnerProcess(QObject* _parent)
     m_hello->setSingleShot(true);
     connect(m_hello, &QTimer::timeout, this, [this] {
         if (m_ready) return;
-        m_kill_reason = QStringLiteral("runner 握手超时，已终止");
+        m_kill_reason = tr("Runner handshake timed out; terminated");
         emit failed(m_kill_reason);
         kill();
     });
@@ -78,7 +78,7 @@ RunnerProcess::RunnerProcess(QObject* _parent)
     m_stop->setSingleShot(true);
     connect(m_stop, &QTimer::timeout, this, [this] {
         if (m_reported) return;
-        m_kill_reason = QStringLiteral("runner 未在时限内退出，已强制终止");
+        m_kill_reason = tr("Runner did not exit in time; forcefully terminated");
         emit log(m_kill_reason);
         kill();
     });
@@ -108,7 +108,7 @@ bool RunnerProcess::start(const QString& _runnerPath, const run_options& _option
         runner = QFileInfo(_runnerPath + QStringLiteral(".exe"));
 #endif
     if (!runner.isFile() || !runner.isExecutable()) {
-        set_error(QStringLiteral("找不到可执行的 runner: ") + _runnerPath);
+        set_error(tr("Executable runner not found: %1").arg(_runnerPath));
         return false;
     }
     m_runner = runner.absoluteFilePath();
@@ -117,7 +117,7 @@ bool RunnerProcess::start(const QString& _runnerPath, const run_options& _option
         m_trace.setFileName(_options.trace_path);
         // truncate once, then append: the runner writes the same file with O_APPEND
         if (!m_trace.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Append))
-            emit log(QStringLiteral("无法写入协议跟踪文件: ") + _options.trace_path);
+            emit log(tr("Cannot write protocol trace file: %1").arg(_options.trace_path));
     }
     m_token = QUuid::createUuid().toRfc4122().toHex().toStdString();
 
@@ -139,7 +139,7 @@ bool RunnerProcess::start(const QString& _runnerPath, const run_options& _option
         trans = nullptr;
     }
     if (!trans) {
-        set_error(QStringLiteral("无法监听本地端口"));
+        set_error(tr("Failed to listen on local port"));
         return false;
     }
 
@@ -156,10 +156,10 @@ bool RunnerProcess::start(const QString& _runnerPath, const run_options& _option
     });
     m_comm->comm_flag.connect([this](alx::uint_64, bool _on) {
         if (_on || m_closing.load()) return;
-        post_queued(this, [this] { emit log(QStringLiteral("runner 连接已断开")); });
+        post_queued(this, [this] { emit log(tr("Runner connection lost")); });
     });
     if (!m_comm->open()) {
-        set_error(QStringLiteral("comm 工作线程启动失败"));
+        set_error(tr("Failed to start comm worker thread"));
         delete m_comm;
         m_comm = nullptr;
         return false;
@@ -189,7 +189,7 @@ bool RunnerProcess::start(const QString& _runnerPath, const run_options& _option
     const std::vector<std::string> args = {"--config", alx::varsolid::to_bytes(cfg).to_hex()};
     // kill_on_parent_exit: an IDE crash must not leave the runner (and its script) behind
     if (!m_ctrl->start(args, alx::process_ctrl::process_limits(_mem_bytes, true))) {
-        set_error(QStringLiteral("无法启动 runner: ") + m_runner);
+        set_error(tr("Failed to start runner: %1").arg(m_runner));
         close();
         return false;
     }
@@ -272,14 +272,14 @@ void RunnerProcess::deliver(alx::varmap _m) {
     if (m_closing.load()) return;
     proto::message msg;
     if (!proto::parse(_m, msg)) {
-        emit log(QStringLiteral("收到了无法解析的消息"));
+        emit log(tr("Received malformed message"));
         return;
     }
     if (msg.type == proto::kHello) {
         const bool ok = field_int(msg.payload, "proto") == proto::kVersion &&
                         field_str(msg.payload, "token") == m_token;
         if (!ok) {
-            set_error(QStringLiteral("runner 握手被拒绝（token/协议不匹配）"));
+            set_error(tr("Runner handshake rejected (token or protocol mismatch)"));
             emit failed(m_error);
             kill();
             return;
@@ -350,7 +350,7 @@ void RunnerProcess::poll() {
 void RunnerProcess::heartbeat() {
     if (!m_ready || !m_comm) return;
     if (++m_pings > 3) {
-        m_kill_reason = QStringLiteral("runner 心跳丢失，已强制终止");
+        m_kill_reason = tr("Runner heartbeat lost; forcefully terminated");
         emit log(m_kill_reason);
         kill();
         return;

@@ -56,7 +56,7 @@ void EngineObject::runText(const QString& _code, const QString& _filePath, bool 
     if (isRunning()) return;
     if (!Settings::runnerEnabled()) {
         m_session->clear_log_path();
-        emit finished(false, QStringLiteral("脚本执行已在设置中禁用"));
+        emit finished(false, tr("Script execution is disabled in settings"));
         return;
     }
     const bool debug = _debug || Settings::debugOnRun();
@@ -71,7 +71,7 @@ void EngineObject::runAx(const QString& _axPath, bool _debug) {
     if (isRunning()) return;
     if (!Settings::runnerEnabled()) {
         m_session->clear_log_path();
-        emit finished(false, QStringLiteral("脚本执行已在设置中禁用"));
+        emit finished(false, tr("Script execution is disabled in settings"));
         return;
     }
     const bool debug = _debug || Settings::debugOnRun();

@@ -22,7 +22,7 @@ namespace {
 
 OpenFilesPanel::OpenFilesPanel(QWidget* parent)
     : QWidget(parent) {
-    m_header = new QLabel(tr("打开的文件"), this);
+    m_header = new QLabel(tr("Open Files"), this);
     m_header->setProperty("role", QStringLiteral("muted"));
     m_header->setContentsMargins(6, 4, 6, 4);
 
@@ -51,12 +51,12 @@ OpenFilesPanel::OpenFilesPanel(QWidget* parent)
         const QString suffix = QFileInfo(path).suffix();
 
         QMenu menu(this);
-        QAction* run = menu.addAction(tr("运行"));
-        QAction* runDebug = menu.addAction(tr("调试运行"));
-        QAction* compile = menu.addAction(tr("编译…"));
+        QAction* run = menu.addAction(tr("Run"));
+        QAction* runDebug = menu.addAction(tr("Debug"));
+        QAction* compile = menu.addAction(tr("Compile..."));
         menu.addSeparator();
-        QAction* close = menu.addAction(tr("关闭"));
-        QAction* copy = menu.addAction(tr("复制路径"));
+        QAction* close = menu.addAction(tr("Close"));
+        QAction* copy = menu.addAction(tr("Copy Path"));
         const bool canRun = !readOnly && (suffix == "ax" || suffix == "axc" || suffix == "axp");
         run->setEnabled(canRun);
         runDebug->setEnabled(canRun);
@@ -75,7 +75,7 @@ OpenFilesPanel::OpenFilesPanel(QWidget* parent)
 
 void OpenFilesPanel::setDocuments(const QList<EditorArea::OpenDoc>& _docs) {
     const QIcon lock = gui::icons::load(QStringLiteral("lock"));
-    m_header->setText(tr("打开的文件") +
+    m_header->setText(tr("Open Files") +
                       (_docs.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(_docs.size())));
     m_list->setUpdatesEnabled(false);
     m_list->clear();

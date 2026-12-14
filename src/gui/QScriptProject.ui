@@ -11,7 +11,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>工程配置</string>
+   <string>Project Settings</string>
   </property>
   <layout class="QVBoxLayout" name="rootLayout">
    <property name="spacing">
@@ -74,7 +74,7 @@
        <item>
         <widget class="QLabel" name="nameLabel">
          <property name="text">
-          <string>工程名称</string>
+          <string>Project name</string>
          </property>
         </widget>
        </item>
@@ -87,7 +87,7 @@
           </size>
          </property>
          <property name="placeholderText">
-          <string>留空 = 使用 .ax 文件名</string>
+          <string>Leave empty to use .ax filename</string>
          </property>
         </widget>
        </item>
@@ -117,7 +117,7 @@
           </size>
          </property>
          <property name="toolTip">
-          <string>起始 axc,相对 .ax 的路径(必填)</string>
+          <string>Entry .axc script, relative to .ax (required)</string>
          </property>
          <property name="editable">
           <bool>true</bool>
@@ -134,14 +134,14 @@
        <item row="1" column="1">
         <widget class="QCheckBox" name="overflowCheck">
          <property name="text">
-          <string>启用溢出检查</string>
+          <string>Enable overflow check</string>
          </property>
         </widget>
        </item>
        <item row="2" column="0">
         <widget class="QLabel" name="maxStackLabel">
          <property name="text">
-          <string>最大栈深度(0=不设置)</string>
+          <string>Max stack depth (0=default)</string>
          </property>
         </widget>
        </item>
@@ -161,7 +161,7 @@
        <item row="3" column="0">
         <widget class="QLabel" name="maxVecfillLabel">
          <property name="text">
-          <string>填充上限(0=不设置)</string>
+          <string>Max vec fill (0=default)</string>
          </property>
         </widget>
        </item>
@@ -181,7 +181,7 @@
        <item row="4" column="0">
         <widget class="QLabel" name="parseDepthLabel">
          <property name="text">
-          <string>解析深度(0=不设置)</string>
+          <string>Parse depth (0=default)</string>
          </property>
         </widget>
        </item>
@@ -201,7 +201,7 @@
        <item row="5" column="0">
         <widget class="QLabel" name="hookLabel">
          <property name="text">
-          <string>启用调试 hook</string>
+          <string>Enable debug hook</string>
          </property>
         </widget>
        </item>
@@ -215,7 +215,7 @@
        <item row="6" column="0">
         <widget class="QLabel" name="hookFreqLabel">
          <property name="text">
-          <string>hook 频率(1=每条指令)</string>
+          <string>Hook frequency (1=every op)</string>
          </property>
         </widget>
        </item>
@@ -245,7 +245,7 @@
        <item>
         <widget class="QLabel" name="outLabel">
          <property name="text">
-          <string>输出目录</string>
+          <string>Output dir</string>
          </property>
         </widget>
        </item>
@@ -258,7 +258,7 @@
           </size>
          </property>
          <property name="placeholderText">
-          <string>留空 = 每次编译时选择</string>
+          <string>Leave empty to prompt on each compile</string>
          </property>
         </widget>
        </item>
@@ -271,7 +271,7 @@
           </size>
          </property>
          <property name="text">
-          <string>浏览…</string>
+          <string>Browse…</string>
          </property>
         </widget>
        </item>
@@ -280,7 +280,7 @@
      <item>
       <widget class="QLabel" name="pathLabel">
        <property name="text">
-        <string>path(搜索路径)</string>
+        <string>path (search paths)</string>
        </property>
       </widget>
      </item>
@@ -305,7 +305,7 @@
           </size>
          </property>
          <property name="text">
-          <string>添加…</string>
+          <string>Add…</string>
          </property>
         </widget>
        </item>
@@ -318,7 +318,7 @@
           </size>
          </property>
          <property name="text">
-          <string>删除</string>
+          <string>Remove</string>
          </property>
         </widget>
        </item>
@@ -340,7 +340,7 @@
      <item>
       <widget class="QLabel" name="docPathLabel">
        <property name="text">
-        <string>docpath(提示目录)</string>
+        <string>docpath (hint directories)</string>
        </property>
       </widget>
      </item>
@@ -365,7 +365,7 @@
           </size>
          </property>
          <property name="text">
-          <string>添加…</string>
+          <string>Add…</string>
          </property>
         </widget>
        </item>
@@ -378,7 +378,7 @@
           </size>
          </property>
          <property name="text">
-          <string>删除</string>
+          <string>Remove</string>
          </property>
         </widget>
        </item>
@@ -408,7 +408,7 @@
           </size>
          </property>
          <property name="placeholderText">
-          <string>hint 元数据 JSON(可选)</string>
+          <string>Hint metadata JSON (optional)</string>
          </property>
         </widget>
        </item>
@@ -421,7 +421,7 @@
           </size>
          </property>
          <property name="text">
-          <string>浏览…</string>
+          <string>Browse…</string>
          </property>
         </widget>
        </item>
@@ -466,7 +466,7 @@
         </size>
        </property>
        <property name="text">
-        <string>取消</string>
+        <string>Cancel</string>
        </property>
       </widget>
      </item>
@@ -479,7 +479,7 @@
         </size>
        </property>
        <property name="text">
-        <string>保存</string>
+        <string>Save</string>
        </property>
       </widget>
      </item>

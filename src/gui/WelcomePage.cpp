@@ -26,7 +26,7 @@ WelcomePage::WelcomePage(QWidget* parent)
     titleFont.setBold(true);
     title->setFont(titleFont);
     title->setProperty("role", QStringLiteral("title"));
-    auto* subtitle = new QLabel(tr("脚本编辑器 / 调试器"), inner);
+    auto* subtitle = new QLabel(tr("Script Editor / Debugger"), inner);
     subtitle->setProperty("role", QStringLiteral("muted"));
 
     auto makeButton = [this, inner](const QString& _text, const QString& _icon) {
@@ -35,10 +35,10 @@ WelcomePage::WelcomePage(QWidget* parent)
         b->setCursor(Qt::PointingHandCursor);
         return b;
     };
-    auto* newBtn = makeButton(tr("新建脚本"), QStringLiteral("file-plus"));
-    auto* openBtn = makeButton(tr("打开文件"), QStringLiteral("file"));
-    auto* dirBtn = makeButton(tr("打开目录"), QStringLiteral("folder-open"));
-    auto* projBtn = makeButton(tr("打开项目"), QStringLiteral("folder"));
+    auto* newBtn = makeButton(tr("New Script"), QStringLiteral("file-plus"));
+    auto* openBtn = makeButton(tr("Open File"), QStringLiteral("file"));
+    auto* dirBtn = makeButton(tr("Open Folder"), QStringLiteral("folder-open"));
+    auto* projBtn = makeButton(tr("Open Project"), QStringLiteral("folder"));
     connect(newBtn, &QPushButton::clicked, this, &WelcomePage::newRequested);
     connect(openBtn, &QPushButton::clicked, this, &WelcomePage::openFileRequested);
     connect(dirBtn, &QPushButton::clicked, this, &WelcomePage::openDirRequested);
@@ -52,7 +52,7 @@ WelcomePage::WelcomePage(QWidget* parent)
     buttonRow->addWidget(projBtn);
     buttonRow->addStretch();
 
-    auto* recentTitle = new QLabel(tr("最近打开"), inner);
+    auto* recentTitle = new QLabel(tr("Recent"), inner);
     recentTitle->setProperty("role", QStringLiteral("secondary"));
     m_recent = new QListWidget(inner);
     m_recent->setFrameShape(QFrame::NoFrame);
@@ -64,7 +64,7 @@ WelcomePage::WelcomePage(QWidget* parent)
     connect(m_recent, &QListWidget::itemClicked, this, openItem);
 
     auto* hint = new QLabel(
-        tr("F5 调试运行 · Ctrl+F5 运行 · Ctrl+S 保存 · Alt+Shift+F 格式化"), inner);
+        tr("F5 Debug · Ctrl+F5 Run · Ctrl+S Save · Alt+Shift+F Format"), inner);
     hint->setProperty("role", QStringLiteral("hint"));
 
     auto* innerLay = new QVBoxLayout(inner);
@@ -98,7 +98,7 @@ void WelcomePage::refreshRecent() {
     m_recent->clear();
     const QStringList paths = Settings::recentPaths();
     if (paths.isEmpty()) {
-        auto* item = new QListWidgetItem(tr("暂无最近打开"), m_recent);
+        auto* item = new QListWidgetItem(tr("No recent items"), m_recent);
         item->setFlags(Qt::NoItemFlags);
         item->setForeground(theme::currentTheme().gray);
         m_recent->setFixedHeight(34);
@@ -147,7 +147,7 @@ void WelcomePage::refreshRecent() {
         removeBtn->setIcon(gui::icons::load(QStringLiteral("close")));
         removeBtn->setIconSize(QSize(12, 12));
         removeBtn->setFixedSize(22, 22);
-        removeBtn->setToolTip(tr("从最近列表移除"));
+        removeBtn->setToolTip(tr("Remove from recent list"));
         removeBtn->setAutoRaise(true);
         removeBtn->setCursor(Qt::PointingHandCursor);
         connect(removeBtn, &QToolButton::clicked, this, [this, path] {

@@ -15,7 +15,7 @@
 ViewDock::ViewDock(QWidget* _parent)
     : QDockWidget(_parent) {
     setObjectName(QStringLiteral("dockView"));
-    setWindowTitle(tr("视图"));
+    setWindowTitle(tr("View"));
     setMinimumSize(260, 180);
 
     auto* body = new QWidget(this);
@@ -76,12 +76,12 @@ ViewDock::ViewDock(QWidget* _parent)
 
 void ViewDock::set_ref(const QString& _ref) {
     if (_ref.isEmpty()) {
-        setWindowTitle(tr("视图"));
+        setWindowTitle(tr("View"));
         return;
     }
     const int slash = _ref.lastIndexOf(QLatin1Char('/'));
     const QString name = slash >= 0 ? _ref.mid(slash + 1) : _ref;
-    setWindowTitle(tr("视图: %1").arg(name.isEmpty() ? _ref : name));
+    setWindowTitle(tr("View: %1").arg(name.isEmpty() ? _ref : name));
 }
 
 void ViewDock::clear_view() {
@@ -90,7 +90,7 @@ void ViewDock::clear_view() {
     m_text->clear();
     m_html->clear();
     m_pixel->clear();
-    message_page(tr("未打开视图"));
+    message_page(tr("No view open"));
 }
 
 void ViewDock::show_failure(const QString& _ref, const QString& _type, const QString& _error) {
@@ -99,7 +99,7 @@ void ViewDock::show_failure(const QString& _ref, const QString& _type, const QSt
     m_text->clear();
     m_html->clear();
     m_pixel->clear();
-    message_page(tr("打开失败:\n%1").arg(_error));
+    message_page(tr("Failed to open:\n%1").arg(_error));
 }
 
 void ViewDock::show_view(const QString& _ref, const QString& _type, const QVariantMap& _view) {
@@ -124,7 +124,7 @@ void ViewDock::show_view(const QString& _ref, const QString& _type, const QVaria
         m_text->clear();
         m_html->clear();
         m_pixel->clear();
-        message_page(tr("不支持的视图类型: %1").arg(kind.isEmpty() ? QStringLiteral("?") : kind));
+        message_page(tr("Unsupported view type: %1").arg(kind.isEmpty() ? QStringLiteral("?") : kind));
         return;
     }
     const QString format = _view.value(QStringLiteral("format")).toString();
@@ -141,7 +141,7 @@ void ViewDock::show_view(const QString& _ref, const QString& _type, const QVaria
         m_text->clear();
         m_html->clear();
         m_pixel->clear();
-        message_page(tr("图像解码失败（格式: %1，%2 字节）")
+        message_page(tr("Failed to decode image (format: %1, %2 bytes)")
                          .arg(format.isEmpty() ? QStringLiteral("?") : format)
                          .arg(data.size()));
         return;
@@ -163,8 +163,8 @@ QString ViewDock::caption(const QString& _ref, const QString& _type, const QVari
     const qlonglong srcW = _view.value(QStringLiteral("srcWidth")).toLongLong();
     const qlonglong srcH = _view.value(QStringLiteral("srcHeight")).toLongLong();
     if (srcW > 0 && srcH > 0) text += QStringLiteral("  %1x%2").arg(srcW).arg(srcH);
-    if (_view.value(QStringLiteral("normalized")).toBool()) text += tr("  (显示已归一化)");
-    if (_view.value(QStringLiteral("scaled")).toBool()) text += tr("  (已缩放)");
+    if (_view.value(QStringLiteral("normalized")).toBool()) text += tr("  (normalized)");
+    if (_view.value(QStringLiteral("scaled")).toBool()) text += tr("  (scaled)");
     return text;
 }
 

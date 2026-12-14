@@ -72,7 +72,7 @@ ShellConsole::ShellConsole(QWidget* _parent)
     m_stopBtn->setIcon(gui::icons::load(QStringLiteral("stop"), QColor(0xfb, 0x49, 0x34)));
     m_stopBtn->setIconSize(QSize(14, 14));
     m_stopBtn->setAutoRaise(true);
-    m_stopBtn->setToolTip(tr("中断当前命令 (Ctrl+C)"));
+    m_stopBtn->setToolTip(tr("Interrupt current command (Ctrl+C)"));
     m_stopBtn->setCursor(Qt::PointingHandCursor);
     m_stopBtn->setEnabled(false);
     connect(m_stopBtn, &QToolButton::clicked, this, &ShellConsole::interrupt);
@@ -81,7 +81,7 @@ ShellConsole::ShellConsole(QWidget* _parent)
     copyBtn->setIcon(gui::icons::load(QStringLiteral("copy")));
     copyBtn->setIconSize(QSize(14, 14));
     copyBtn->setAutoRaise(true);
-    copyBtn->setToolTip(tr("复制全部输出"));
+    copyBtn->setToolTip(tr("Copy all output"));
     copyBtn->setCursor(Qt::PointingHandCursor);
     connect(copyBtn, &QToolButton::clicked, this, [this] {
         QGuiApplication::clipboard()->setText(m_output->toPlainText());
@@ -91,7 +91,7 @@ ShellConsole::ShellConsole(QWidget* _parent)
     clearBtn->setIcon(gui::icons::load(QStringLiteral("trash")));
     clearBtn->setIconSize(QSize(14, 14));
     clearBtn->setAutoRaise(true);
-    clearBtn->setToolTip(tr("清空输出 (Ctrl+L)"));
+    clearBtn->setToolTip(tr("Clear output (Ctrl+L)"));
     clearBtn->setCursor(Qt::PointingHandCursor);
     connect(clearBtn, &QToolButton::clicked, this, &ShellConsole::clear);
 
@@ -108,7 +108,7 @@ ShellConsole::ShellConsole(QWidget* _parent)
     m_prompt->setContentsMargins(4, 0, 4, 0);
     m_input = new QLineEdit(this);
     m_input->setFixedHeight(24);
-    m_input->setPlaceholderText(tr("输入系统命令（↑/↓ 历史，Ctrl+C 中断，Ctrl+L 清屏）"));
+    m_input->setPlaceholderText(tr("Enter shell command (Up/Down: history, Ctrl+C: interrupt, Ctrl+L: clear)"));
     m_input->installEventFilter(this);
 
     auto* inputRow = new QHBoxLayout;
@@ -252,7 +252,7 @@ void ShellConsole::runBuiltinCd(const QString& _arg) {
 
     const QDir resolved = QDir(m_cwd).absoluteFilePath(target);
     if (!resolved.exists()) {
-        appendPlain(tr("cd: 目录不存在: %1\n").arg(target), QColor(0xfb, 0x49, 0x34));
+        appendPlain(tr("cd: directory not found: %1\n").arg(target), QColor(0xfb, 0x49, 0x34));
         return;
     }
     m_prevCwd = m_cwd;
@@ -299,7 +299,7 @@ void ShellConsole::onFinished(int _exitCode, QProcess::ExitStatus _status) {
     setRunningUi(false);
 
     if (m_interrupted || _status == QProcess::CrashExit) {
-        appendPlain(tr("[已中断]\n"), QColor(0xfa, 0xbd, 0x2f));
+        appendPlain(tr("[Interrupted]\n"), QColor(0xfa, 0xbd, 0x2f));
     } else if (_exitCode != 0) {
         appendPlain(tr("[exit %1]\n").arg(_exitCode), QColor(0xfb, 0x49, 0x34));
     }
@@ -309,7 +309,7 @@ void ShellConsole::onErrorOccurred(QProcess::ProcessError _error) {
     if (_error == QProcess::FailedToStart) {
         m_killTimer->stop();
         setRunningUi(false);
-        appendPlain(tr("启动失败: %1\n").arg(m_proc->errorString()), QColor(0xfb, 0x49, 0x34));
+        appendPlain(tr("Failed to start: %1\n").arg(m_proc->errorString()), QColor(0xfb, 0x49, 0x34));
     }
 }
 
@@ -447,6 +447,6 @@ void ShellConsole::updateCwdUi() {
 
 void ShellConsole::setRunningUi(bool _running) {
     m_stopBtn->setEnabled(_running);
-    m_input->setPlaceholderText(_running ? tr("命令运行中（输入发送到 stdin，Ctrl+C 中断）")
-                                         : tr("输入系统命令（↑/↓ 历史，Ctrl+C 中断，Ctrl+L 清屏）"));
+    m_input->setPlaceholderText(_running ? tr("Command running (input sent to stdin, Ctrl+C: interrupt)")
+                                         : tr("Enter shell command (Up/Down: history, Ctrl+C: interrupt, Ctrl+L: clear)"));
 }

@@ -9,6 +9,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QFontDialog>
@@ -29,7 +30,14 @@
 #include <QVBoxLayout>
 
 namespace {
-    const char* kNavNames[] = {"编辑器", "输出", "快捷键", "代码提示", "运行", "库"};
+    const char* kNavNames[] = {
+        QT_TRANSLATE_NOOP("QScriptSetting", "Editor"),
+        QT_TRANSLATE_NOOP("QScriptSetting", "Output"),
+        QT_TRANSLATE_NOOP("QScriptSetting", "Shortcuts"),
+        QT_TRANSLATE_NOOP("QScriptSetting", "Completion"),
+        QT_TRANSLATE_NOOP("QScriptSetting", "Run"),
+        QT_TRANSLATE_NOOP("QScriptSetting", "Libraries"),
+    };
 
     // MaskWidget — dim overlay blocking the parent while the panel is open
     // (lock-window style, RegularParse pattern): the parent stays enabled, so
@@ -51,7 +59,7 @@ QScriptSetting::QScriptSetting(QWidget* parent)
     : EmbedWidget(parent), ui(new Ui::QScriptSetting) {
     ui->setupUi(this);
 
-    ui->rootLayout->insertLayout(0, gui::titleRow(tr("设置"), this, [this] { hide(); }));
+    ui->rootLayout->insertLayout(0, gui::titleRow(tr("Settings"), this, [this] { hide(); }));
     ui->btnSave->setProperty("primary", true);
 
     buildPages();
@@ -95,9 +103,10 @@ void QScriptSetting::buildPages() {
     navLay->setContentsMargins(2, 4, 2, 4);
     navLay->setSpacing(4);
     auto* navGroup = new QButtonGroup(this); // exclusive by default
+    int maxNavW = 0;
     for (int i = 0; i < 6; ++i) {
         auto* btn = new QToolButton(ui->scrollAreaWidgetContents);
-        btn->setText(QString::fromUtf8(kNavNames[i]));
+        btn->setText(tr(kNavNames[i]));
         btn->setProperty("nav", true);
         btn->setCheckable(true);
         btn->setAutoRaise(true);
@@ -108,8 +117,10 @@ void QScriptSetting::buildPages() {
         connect(btn, &QToolButton::clicked, this, [this, i] { ui->stackedWidget->setCurrentIndex(i); });
         navLay->addWidget(btn);
         m_navButtons[i] = btn;
+        maxNavW = qMax(maxNavW, btn->sizeHint().width());
     }
     navLay->addStretch();
+    ui->scrollArea->setFixedWidth(qMax(104, maxNavW + 20));
 
     // ── page 0: editor font / size ──
     auto* editorForm = new QFormLayout(ui->page);
@@ -119,8 +130,9 @@ void QScriptSetting::buildPages() {
     m_fontBox->addItem("Fira Code"); // bundled font first — the default option
     for (const QString& f : QFontDatabase().families())
         if (f != "Fira Code" && QFontInfo(QFont(f)).fixedPitch()) m_fontBox->addItem(f);
-    auto* browseBtn = new QPushButton("浏览…", ui->page);
-    browseBtn->setFixedSize(64, 24); // explicit size (QSS lacks min-height)
+    auto* browseBtn = new QPushButton(tr("Browse…"), ui->page);
+    browseBtn->setFixedHeight(24);
+    browseBtn->setMinimumWidth(64);
     connect(browseBtn, &QPushButton::clicked, this, [this] {
         bool ok = false;
         const QFont picked = QFontDialog::getFont(&ok, QFont(m_fontBox->currentText(), m_fontSize->value()), this);
@@ -132,22 +144,29 @@ void QScriptSetting::buildPages() {
     fontRow->setContentsMargins(0, 0, 0, 0);
     fontRow->addWidget(m_fontBox, 1);
     fontRow->addWidget(browseBtn);
-    editorForm->addRow("字体", fontWidget);
+    editorForm->addRow(tr("Font"), fontWidget);
     m_fontSize = new QSpinBox(ui->page);
     m_fontSize->setFixedHeight(24); // uniform input height
     m_fontSize->setRange(8, 30);
-    editorForm->addRow("字号", m_fontSize);
+    editorForm->addRow(tr("Font size"), m_fontSize);
     m_themeBox = new QComboBox(ui->page);
     m_themeBox->setFixedHeight(24);
     for (const auto& t : theme::allThemes()) m_themeBox->addItem(t.name, t.id);
-    editorForm->addRow("配色方案", m_themeBox);
+    editorForm->addRow(tr("Theme"), m_themeBox);
     m_uiScale = new QComboBox(ui->page);
     m_uiScale->setFixedHeight(24);
     for (int pct : {100, 125, 150, 175, 200})
         m_uiScale->addItem(QString::number(pct) + "%", pct);
-    m_uiScale->setToolTip("重启后生效");
-    editorForm->addRow("界面缩放(重启生效)", m_uiScale);
-    m_formatOnSave = new QCheckBox("保存时自动格式化 (.axc)", ui->page);
+    m_uiScale->setToolTip(tr("Takes effect after restart"));
+    editorForm->addRow(tr("UI scale (restart)"), m_uiScale);
+    m_uiLang = new QComboBox(ui->page);
+    m_uiLang->setFixedHeight(24);
+    m_uiLang->addItem(tr("Auto (System)"), QStringLiteral("auto"));
+    m_uiLang->addItem(QStringLiteral("English"), QStringLiteral("en"));
+    m_uiLang->addItem(QStringLiteral("简体中文"), QStringLiteral("zh_CN"));
+    m_uiLang->setToolTip(tr("Takes effect after restart"));
+    editorForm->addRow(tr("Language (restart)"), m_uiLang);
+    m_formatOnSave = new QCheckBox(tr("Format on save (.axc)"), ui->page);
     editorForm->addRow(QString(), m_formatOnSave);
     editorForm->addItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
 
@@ -157,7 +176,7 @@ void QScriptSetting::buildPages() {
     m_outputSize = new QSpinBox(ui->page_2);
     m_outputSize->setFixedHeight(24); // uniform input height
     m_outputSize->setRange(8, 30);
-    outputForm->addRow("输出字号(终端/日志/调试)", m_outputSize);
+    outputForm->addRow(tr("Output font size (terminal/log/debug)"), m_outputSize);
     outputForm->addItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
 
     // ── page 2: shortcut table with name search ──
@@ -166,11 +185,11 @@ void QScriptSetting::buildPages() {
     scLay->setContentsMargins(8, 8, 8, 8);
     m_searchEdit = new QLineEdit(scPage);
     m_searchEdit->setFixedHeight(24); // uniform input height
-    m_searchEdit->setPlaceholderText("搜索功能名称…");
+    m_searchEdit->setPlaceholderText(tr("Search actions…"));
     scLay->addWidget(m_searchEdit);
     m_shortcutTable = new QTableWidget(scPage);
     m_shortcutTable->setColumnCount(2);
-    m_shortcutTable->setHorizontalHeaderLabels({"功能", "快捷键"});
+    m_shortcutTable->setHorizontalHeaderLabels({tr("Action"), tr("Shortcut")});
     m_shortcutTable->horizontalHeader()->setStretchLastSection(true);
     m_shortcutTable->verticalHeader()->setVisible(false);
     m_shortcutTable->verticalHeader()->setDefaultSectionSize(24); // fits the key editors
@@ -186,36 +205,36 @@ void QScriptSetting::buildPages() {
     auto* compForm = new QFormLayout(compPage);
     compForm->setContentsMargins(12, 12, 12, 12);
     m_cbEnabled = new QCheckBox(compPage);
-    compForm->addRow("启用代码提示", m_cbEnabled);
+    compForm->addRow(tr("Enable code completion"), m_cbEnabled);
     m_cbDelay = new QSpinBox(compPage);
     m_cbDelay->setFixedHeight(24); // uniform input height
     m_cbDelay->setRange(50, 2000);
     m_cbDelay->setSuffix(" ms");
-    compForm->addRow("弹出延迟", m_cbDelay);
+    compForm->addRow(tr("Popup delay"), m_cbDelay);
     m_cbWindowItems = new QSpinBox(compPage);
     m_cbWindowItems->setFixedHeight(24); // uniform input height
     m_cbWindowItems->setRange(4, 30); // at least 4 rows
-    compForm->addRow("窗口候选数(行)", m_cbWindowItems);
+    compForm->addRow(tr("Visible items (rows)"), m_cbWindowItems);
     m_cbListLimit = new QSpinBox(compPage);
     m_cbListLimit->setFixedHeight(24); // uniform input height
     m_cbListLimit->setRange(0, 1000); // 0 = unlimited
-    compForm->addRow("列表上限(0=无上限)", m_cbListLimit);
+    compForm->addRow(tr("Max list items (0=unlimited)"), m_cbListLimit);
     m_cbCacheLimit = new QSpinBox(compPage);
     m_cbCacheLimit->setFixedHeight(24); // uniform input height
     m_cbCacheLimit->setRange(0, 4096); // 0 = unlimited
-    compForm->addRow("提示缓存条数(0=无上限)", m_cbCacheLimit);
+    compForm->addRow(tr("Hint cache entries (0=unlimited)"), m_cbCacheLimit);
     m_cbShowDesc = new QCheckBox(compPage);
-    compForm->addRow("显示描述", m_cbShowDesc);
+    compForm->addRow(tr("Show descriptions"), m_cbShowDesc);
     m_completionSize = new QSpinBox(compPage);
     m_completionSize->setFixedHeight(24); // uniform input height
     m_completionSize->setRange(8, 30);
-    compForm->addRow("提示框字号", m_completionSize);
+    compForm->addRow(tr("Completion font size"), m_completionSize);
     m_cbHover = new QCheckBox(compPage);
-    compForm->addRow("选中提示", m_cbHover);
+    compForm->addRow(tr("Hover tooltip"), m_cbHover);
     m_hoverSize = new QSpinBox(compPage);
     m_hoverSize->setFixedHeight(24); // uniform input height
     m_hoverSize->setRange(8, 30);
-    compForm->addRow("悬浮信息字号", m_hoverSize);
+    compForm->addRow(tr("Hover font size"), m_hoverSize);
     compForm->addItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
     ui->stackedWidget->addWidget(compPage);
 
@@ -224,45 +243,46 @@ void QScriptSetting::buildPages() {
     auto* runForm = new QFormLayout(runPage);
     runForm->setContentsMargins(12, 12, 12, 12);
     m_runnerEnabled = new QCheckBox(runPage);
-    runForm->addRow("启用脚本执行", m_runnerEnabled);
+    runForm->addRow(tr("Enable script execution"), m_runnerEnabled);
     m_runnerPath = new QLineEdit(runPage);
     m_runnerPath->setFixedHeight(24);
-    m_runnerPath->setPlaceholderText("默认 <程序目录>/axc-runner");
+    m_runnerPath->setPlaceholderText(tr("Default: <appdir>/axc-runner"));
     auto* runnerRowWidget = new QWidget(runPage);
     auto* runnerRow = new QHBoxLayout(runnerRowWidget);
     runnerRow->setContentsMargins(0, 0, 0, 0);
     runnerRow->addWidget(m_runnerPath, 1);
-    auto* runnerBrowse = new QPushButton("浏览…", runPage);
-    runnerBrowse->setFixedSize(64, 24);
+    auto* runnerBrowse = new QPushButton(tr("Browse…"), runPage);
+    runnerBrowse->setFixedHeight(24);
+    runnerBrowse->setMinimumWidth(64);
     connect(runnerBrowse, &QPushButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(this, "选择 axc-runner", m_runnerPath->text());
+        const QString path = QFileDialog::getOpenFileName(this, tr("Select axc-runner"), m_runnerPath->text());
         if (!path.isEmpty()) m_runnerPath->setText(path);
     });
     runnerRow->addWidget(runnerBrowse);
-    runForm->addRow("runner 路径", runnerRowWidget);
+    runForm->addRow(tr("Runner path"), runnerRowWidget);
     m_runWall = new QSpinBox(runPage);
     m_runWall->setFixedHeight(24);
     m_runWall->setRange(0, 3600000);
     m_runWall->setSingleStep(500);
     m_runWall->setSuffix(" ms");
-    m_runWall->setSpecialValueText("不限");
-    runForm->addRow("单次运行时限", m_runWall);
+    m_runWall->setSpecialValueText(tr("Unlimited"));
+    runForm->addRow(tr("Run time limit"), m_runWall);
     m_runMem = new QSpinBox(runPage);
     m_runMem->setFixedHeight(24);
     m_runMem->setRange(0, 65536);
     m_runMem->setSuffix(" MB");
-    m_runMem->setSpecialValueText("不限");
-    runForm->addRow("runner 内存上限", m_runMem);
+    m_runMem->setSpecialValueText(tr("Unlimited"));
+    runForm->addRow(tr("Runner memory limit"), m_runMem);
     m_debugOn = new QCheckBox(runPage);
-    runForm->addRow("默认调试模式", m_debugOn);
+    runForm->addRow(tr("Debug mode by default"), m_debugOn);
     m_mtDebug = new QCheckBox(runPage);
-    m_mtDebug->setToolTip("仅调试运行生效");
-    runForm->addRow("多线程调试", m_mtDebug);
+    m_mtDebug->setToolTip(tr("Applies to debug runs only"));
+    runForm->addRow(tr("Multi-thread debugging"), m_mtDebug);
     m_viewLimit = new QSpinBox(runPage);
     m_viewLimit->setFixedHeight(24);
     m_viewLimit->setRange(1, 9);
-    m_viewLimit->setSuffix(" 个");
-    runForm->addRow("视图窗口上限", m_viewLimit);
+    m_viewLimit->setSuffix(tr(" views"));
+    runForm->addRow(tr("Max view docks"), m_viewLimit);
     auto* bpKeepRow = new QWidget(runPage);
     auto* bpKeepLay = new QHBoxLayout(bpKeepRow);
     bpKeepLay->setContentsMargins(0, 0, 0, 0);
@@ -270,14 +290,14 @@ void QScriptSetting::buildPages() {
     m_bpKeep = new QSpinBox(bpKeepRow);
     m_bpKeep->setFixedHeight(24);
     m_bpKeep->setRange(0, 365);
-    m_bpKeep->setSuffix(" 天");
-    m_bpKeep->setSpecialValueText("不清理");
-    auto* clearBpBtn = new QPushButton("立即清理", bpKeepRow);
+    m_bpKeep->setSuffix(tr(" days"));
+    m_bpKeep->setSpecialValueText(tr("Keep all"));
+    auto* clearBpBtn = new QPushButton(tr("Clear Now"), bpKeepRow);
     clearBpBtn->setFixedHeight(24);
     connect(clearBpBtn, &QPushButton::clicked, this, &QScriptSetting::clearBreakpointsRequested);
     bpKeepLay->addWidget(m_bpKeep, 1);
     bpKeepLay->addWidget(clearBpBtn);
-    runForm->addRow("断点历史保留", bpKeepRow);
+    runForm->addRow(tr("Breakpoint retention"), bpKeepRow);
     auto* logKeepRow = new QWidget(runPage);
     auto* logKeepLay = new QHBoxLayout(logKeepRow);
     logKeepLay->setContentsMargins(0, 0, 0, 0);
@@ -285,14 +305,14 @@ void QScriptSetting::buildPages() {
     m_logKeep = new QSpinBox(logKeepRow);
     m_logKeep->setFixedHeight(24);
     m_logKeep->setRange(0, 365);
-    m_logKeep->setSuffix(" 天");
-    m_logKeep->setSpecialValueText("不清理");
-    auto* clearLogBtn = new QPushButton("立即清理", logKeepRow);
+    m_logKeep->setSuffix(tr(" days"));
+    m_logKeep->setSpecialValueText(tr("Keep all"));
+    auto* clearLogBtn = new QPushButton(tr("Clear Now"), logKeepRow);
     clearLogBtn->setFixedHeight(24);
     connect(clearLogBtn, &QPushButton::clicked, this, &QScriptSetting::clearLogsRequested);
     logKeepLay->addWidget(m_logKeep, 1);
     logKeepLay->addWidget(clearLogBtn);
-    runForm->addRow("会话日志保留", logKeepRow);
+    runForm->addRow(tr("Session log retention"), logKeepRow);
 
     auto toggle_row = [runPage](QCheckBox*& _on, QSpinBox*& _spin, int _lo, int _hi,
                                 const QString& _suffix, int _step) {
@@ -309,17 +329,17 @@ void QScriptSetting::buildPages() {
         lay->addWidget(_spin, 1);
         return row;
     };
-    runForm->addRow("帧间隔", toggle_row(m_frameMsOn, m_frameMs,
-                                         static_cast<int>(proto::config::kFrameMsMin),
-                                         static_cast<int>(proto::config::kFrameMsMax), " ms", 8));
-    runForm->addRow("帧上限", toggle_row(m_frameBytesOn, m_frameBytes,
-                                         static_cast<int>(proto::config::kFrameBytesMin / 1024),
-                                         static_cast<int>(proto::config::kFrameBytesMax / 1024), " KB", 64));
-    runForm->addRow("单条裁剪", toggle_row(m_trimBytesOn, m_trimBytes,
-                                           static_cast<int>(proto::config::kTrimBytesMin / 1024),
-                                           static_cast<int>(proto::config::kTrimBytesMax / 1024), " KB", 16));
+    runForm->addRow(tr("Frame interval"), toggle_row(m_frameMsOn, m_frameMs,
+                                                     static_cast<int>(proto::config::kFrameMsMin),
+                                                     static_cast<int>(proto::config::kFrameMsMax), " ms", 8));
+    runForm->addRow(tr("Frame size limit"), toggle_row(m_frameBytesOn, m_frameBytes,
+                                                       static_cast<int>(proto::config::kFrameBytesMin / 1024),
+                                                       static_cast<int>(proto::config::kFrameBytesMax / 1024), " KB", 64));
+    runForm->addRow(tr("Per-write trim"), toggle_row(m_trimBytesOn, m_trimBytes,
+                                                     static_cast<int>(proto::config::kTrimBytesMin / 1024),
+                                                     static_cast<int>(proto::config::kTrimBytesMax / 1024), " KB", 16));
     m_logFile = new QCheckBox(runPage);
-    runForm->addRow("写入日志文件", m_logFile);
+    runForm->addRow(tr("Write session log file"), m_logFile);
     m_frameHint = new QLabel(runPage);
     m_frameHint->setWordWrap(true);
     runForm->addRow(QString(), m_frameHint);
@@ -338,28 +358,28 @@ void QScriptSetting::buildPages() {
     auto* libPage = new QWidget(ui->stackedWidget);
     auto* libLay = new QVBoxLayout(libPage);
     libLay->setContentsMargins(12, 12, 12, 12);
-    libLay->addWidget(new QLabel("系统库目录（只读，宿主提供）", libPage));
+    libLay->addWidget(new QLabel(tr("System library directories (read-only, provided by host)"), libPage));
     m_sysLibs = new QListWidget(libPage);
     m_sysLibs->setSelectionMode(QAbstractItemView::NoSelection);
     m_sysLibs->setFocusPolicy(Qt::NoFocus);
     m_sysLibs->setFixedHeight(78);
     libLay->addWidget(m_sysLibs);
-    libLay->addWidget(new QLabel("用户库目录（绝对 / 相对 / {script} / {exe}）", libPage));
+    libLay->addWidget(new QLabel(tr("User library directories (absolute / relative / {script} / {exe})"), libPage));
     m_userLibs = new QListWidget(libPage);
     m_userLibs->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     libLay->addWidget(m_userLibs, 1);
     auto* libBtnRow = new QHBoxLayout;
-    auto* addLib = new QPushButton("添加…", libPage);
+    auto* addLib = new QPushButton(tr("Add…"), libPage);
     addLib->setFixedHeight(24);
-    auto* rmLib = new QPushButton("移除", libPage);
+    auto* rmLib = new QPushButton(tr("Remove"), libPage);
     rmLib->setFixedHeight(24);
     libBtnRow->addWidget(addLib);
     libBtnRow->addWidget(rmLib);
     libBtnRow->addStretch();
     libLay->addLayout(libBtnRow);
     connect(addLib, &QPushButton::clicked, this, [this] {
-        gui::promptText(this, QStringLiteral("添加库目录"),
-                        QStringLiteral("路径（绝对、相对、{script}/… 或 {exe}/…）"), QString(),
+        gui::promptText(this, tr("Add Library Directory"),
+                        tr("Path (absolute, relative, {script}/… or {exe}/…)"), QString(),
                         [this](const QString& _text) {
                             if (!_text.trimmed().isEmpty()) m_userLibs->addItem(_text.trimmed());
                         });
@@ -379,6 +399,7 @@ void QScriptSetting::loadValues() {
     m_fontSize->setValue(Settings::editorFontSize());
     m_themeBox->setCurrentIndex(qMax(0, m_themeBox->findData(Settings::editorTheme())));
     m_uiScale->setCurrentIndex(qMax(0, m_uiScale->findData(Settings::uiScalePercent())));
+    m_uiLang->setCurrentIndex(qMax(0, m_uiLang->findData(Settings::uiLanguage())));
     m_formatOnSave->setChecked(Settings::formatOnSave());
     m_outputSize->setValue(Settings::outputFontSize());
     m_cbEnabled->setChecked(Settings::completionEnabled());
@@ -430,6 +451,7 @@ void QScriptSetting::saveValues() {
     s.setValue("editor/fontSize", m_fontSize->value());
     Settings::setEditorTheme(m_themeBox->currentData().toString());
     Settings::setUiScalePercent(m_uiScale->currentData().toInt());
+    Settings::setUiLanguage(m_uiLang->currentData().toString());
     Settings::setFormatOnSave(m_formatOnSave->isChecked());
     s.setValue("output/fontSize", m_outputSize->value());
     s.setValue("completion/enabled", m_cbEnabled->isChecked());
@@ -474,9 +496,9 @@ void QScriptSetting::saveValues() {
     }
     QList<QPair<QString, QString>> conflicts;
     if (shortcutConflicts(all, conflicts)) {
-        QString msg = "快捷键冲突,请修正后再保存:\n";
+        QString msg = tr("Shortcut conflicts detected. Please resolve before saving:\n");
         for (const auto& c : conflicts) msg += "  " + c.second + " → " + c.first + "\n";
-        QMessageBox::warning(this, "快捷键冲突", msg);
+        QMessageBox::warning(this, tr("Shortcut Conflict"), msg);
         return;
     }
     for (const auto& p : all)
@@ -489,6 +511,7 @@ void QScriptSetting::resetAll() {
     m_fontSize->setValue(9);
     m_themeBox->setCurrentIndex(0);
     m_uiScale->setCurrentIndex(0);
+    m_uiLang->setCurrentIndex(0);
     m_formatOnSave->setChecked(true);
     m_outputSize->setValue(9);
     m_cbEnabled->setChecked(true);
@@ -531,23 +554,23 @@ void QScriptSetting::update_frame_hint() {
     const int trim_kb = m_trimBytesOn->isChecked() ? m_trimBytes->value() : 0;
     QStringList parts;
     if (ms > 0 && frame_kb > 0)
-        parts << QStringLiteral("输出上限 ≈ %1 MB/s").arg(frame_kb / static_cast<double>(ms), 0, 'f', 1);
+        parts << tr("Output cap ≈ %1 MB/s").arg(frame_kb / static_cast<double>(ms), 0, 'f', 1);
     else if (ms > 0)
-        parts << QStringLiteral("帧只在到期时发出，内存峰值 ≈ 速率×T");
+        parts << tr("Frames flush on timer only; peak memory ≈ rate × T");
     else if (frame_kb > 0)
-        parts << QStringLiteral("攒满帧立即发出");
+        parts << tr("Frames flush immediately when full");
     else
-        parts << QStringLiteral("不分帧（回退模式）");
+        parts << tr("Unframed (fallback mode)");
     if (trim_kb > 0 && frame_kb > 0 && trim_kb > frame_kb)
-        parts << QStringLiteral("单条裁剪大于帧上限，单笔可能独占超帧");
-    m_frameHint->setText(parts.join(QStringLiteral("；")));
+        parts << tr("Per-write trim exceeds frame limit; a single write may exceed one frame");
+    m_frameHint->setText(parts.join(tr("; ")));
 }
 
 void QScriptSetting::populateShortcutTable(const QString& _filter) {
     m_shortcutTable->setRowCount(0);
     int row = 0;
     for (const auto& sd : Settings::allShortcuts()) {
-        const QString name = QString::fromUtf8(sd.name);
+        const QString name = QCoreApplication::translate("Settings", sd.name);
         if (!_filter.isEmpty() && !name.contains(_filter, Qt::CaseInsensitive)) continue;
         m_shortcutTable->insertRow(row);
         auto* nameItem = new QTableWidgetItem(name);

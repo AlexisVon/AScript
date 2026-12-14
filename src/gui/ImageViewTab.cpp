@@ -33,9 +33,9 @@ ImageViewTab::ImageViewTab(QWidget* _parent)
         btn->setCursor(Qt::PointingHandCursor);
         return btn;
     };
-    auto* fitBtn = makeBtn(tr("适应"), tr("适应窗口（也可双击图像）"));
-    auto* oneBtn = makeBtn(QStringLiteral("1:1"), tr("原始像素比例"));
-    auto* reloadBtn = makeBtn(tr("重载"), tr("从磁盘重新读取"));
+    auto* fitBtn = makeBtn(tr("Fit"), tr("Fit to window (or double-click image)"));
+    auto* oneBtn = makeBtn(QStringLiteral("1:1"), tr("Actual size (1:1)"));
+    auto* reloadBtn = makeBtn(tr("Reload"), tr("Reload from disk"));
     bar->addWidget(fitBtn);
     bar->addWidget(oneBtn);
     bar->addWidget(reloadBtn);
@@ -100,11 +100,11 @@ bool ImageViewTab::loadFile(const QString& _path) {
     const QImage img = reader.read();
     if (img.isNull()) {
         m_info->setText(QStringLiteral("%1  (%2)").arg(fi.fileName(), formatBytes(fi.size())));
-        showError(tr("图像加载失败: %1").arg(reader.errorString()));
+        showError(tr("Failed to load image: %1").arg(reader.errorString()));
         return true;
     }
 
-    const QString depth = img.isGrayscale() ? tr("灰度") : (img.hasAlphaChannel() ? QStringLiteral("RGBA") : QStringLiteral("RGB"));
+    const QString depth = img.isGrayscale() ? tr("Grayscale") : (img.hasAlphaChannel() ? QStringLiteral("RGBA") : QStringLiteral("RGB"));
     m_info->setText(QStringLiteral("%1  %2x%3  %4  %5")
                         .arg(fmt.isEmpty() ? fi.suffix().toUpper() : fmt)
                         .arg(img.width())
@@ -119,7 +119,7 @@ void ImageViewTab::reload() {
     if (m_path.isEmpty()) return;
     if (!loadFile(m_path)) {
         m_info->setText(QFileInfo(m_path).fileName());
-        showError(tr("文件不存在: %1").arg(m_path));
+        showError(tr("File not found: %1").arg(m_path));
     }
 }
 

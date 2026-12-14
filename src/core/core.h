@@ -56,6 +56,9 @@ namespace core {
     // by tools/md2js.py. Throws when the embedded resource is missing or malformed.
     AXCCORE_API const alx::json_array& langref();
 
+    // langref(lang) — localized language reference ("zh*" -> lang_zh.json, else lang.json).
+    AXCCORE_API const alx::json_array& langref(const char* _lang);
+
 } // namespace core
 
 #endif // ASCORE_H

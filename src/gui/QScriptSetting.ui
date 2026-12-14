@@ -6,12 +6,12 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>560</width>
-    <height>420</height>
+    <width>620</width>
+    <height>440</height>
    </rect>
   </property>
   <property name="windowTitle">
-   <string>设置</string>
+   <string>Settings</string>
   </property>
   <layout class="QVBoxLayout" name="rootLayout">
    <property name="spacing">
@@ -36,11 +36,8 @@
      </property>
      <item>
       <widget class="QScrollArea" name="scrollArea">
-       <property name="maximumSize">
-        <size>
-         <width>100</width>
-         <height>16777215</height>
-        </size>
+       <property name="horizontalScrollBarPolicy">
+        <enum>Qt::ScrollBarAlwaysOff</enum>
        </property>
        <property name="widgetResizable">
         <bool>true</bool>
@@ -84,12 +81,12 @@
       <widget class="QPushButton" name="btnReset">
        <property name="minimumSize">
         <size>
-         <width>84</width>
+         <width>100</width>
          <height>24</height>
         </size>
        </property>
        <property name="text">
-        <string>恢复默认</string>
+        <string>Reset Defaults</string>
        </property>
       </widget>
      </item>
@@ -102,7 +99,7 @@
         </size>
        </property>
        <property name="text">
-        <string>取消</string>
+        <string>Cancel</string>
        </property>
       </widget>
      </item>
@@ -115,7 +112,7 @@
         </size>
        </property>
        <property name="text">
-        <string>保存</string>
+        <string>Save</string>
        </property>
       </widget>
      </item>

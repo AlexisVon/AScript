@@ -61,9 +61,9 @@ void PerfChart::paintEvent(QPaintEvent*) {
     p.setFont(f);
     p.setPen(axc_placeholder_color(palette()));
     const QString meta =
-        m_count ? QStringLiteral("当前 %1 · 峰值 %2")
+        m_count ? tr("Current %1 · Peak %2")
                       .arg(valueText(m_data[(m_head + kCapacity - 1) % kCapacity]), valueText(m_peak))
-                : QStringLiteral("无数据");
+                : tr("No data");
     p.drawText(box.adjusted(8, 4, -8, 0), Qt::AlignRight | Qt::AlignTop, meta);
 
     const QRect plot = box.adjusted(8, 24, -8, -8);
@@ -87,7 +87,7 @@ void PerfChart::paintEvent(QPaintEvent*) {
         p.setPen(QPen(axc_placeholder_color(palette()), 1, Qt::DashLine));
         p.drawLine(plot.left(), y, plot.right(), y);
         p.drawText(plot.adjusted(2, 2, -2, 0), Qt::AlignLeft | Qt::AlignTop,
-                   QStringLiteral("上限 %1").arg(valueText(m_limit)));
+                   tr("Limit %1").arg(valueText(m_limit)));
     }
 
     if (m_count == 0) return;

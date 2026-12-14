@@ -136,20 +136,30 @@ namespace core {
         return o;
     }
 
+    static alx::json_array load_langref(const char* _res) {
+        const char* json = get_res(_res);
+        if (!json) throw std::runtime_error(std::string("core: ") + _res + " resource is missing");
+        bool ok = false;
+        const alx::json_value v = alx::json_doc::from_value(json, &ok);
+        if (!ok || !v.is<alx::json_object>())
+            throw std::runtime_error(std::string("core: ") + _res + " is not a JSON object");
+        const auto& o = v.to<alx::json_object>();
+        if (!o.contain("blocks") || !o.value("blocks").is<alx::json_array>())
+            throw std::runtime_error(std::string("core: ") + _res + " has no blocks array");
+        return o.value("blocks").to<alx::json_array>();
+    }
+
     const alx::json_array& langref() {
-        static const alx::json_array s_blocks = [] {
-            const char* json = get_res("lang.json");
-            if (!json) throw std::runtime_error("core: lang.json resource is missing");
-            bool ok = false;
-            const alx::json_value v = alx::json_doc::from_value(json, &ok);
-            if (!ok || !v.is<alx::json_object>())
-                throw std::runtime_error("core: lang.json is not a JSON object");
-            const auto& o = v.to<alx::json_object>();
-            if (!o.contain("blocks") || !o.value("blocks").is<alx::json_array>())
-                throw std::runtime_error("core: lang.json has no blocks array");
-            return o.value("blocks").to<alx::json_array>();
-        }();
+        static const alx::json_array s_blocks = load_langref("lang.json");
         return s_blocks;
+    }
+
+    const alx::json_array& langref(const char* _lang) {
+        if (_lang && (_lang[0] == 'z' || _lang[0] == 'Z') && (_lang[1] == 'h' || _lang[1] == 'H')) {
+            static const alx::json_array s_zh = load_langref("lang_zh.json");
+            return s_zh;
+        }
+        return langref();
     }
 
 } // namespace core

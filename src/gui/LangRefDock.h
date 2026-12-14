@@ -28,7 +28,7 @@ public:
     explicit LangRefDock(QWidget* parent = nullptr);
     void applySettings(); // reading font from the editor settings
     void setHintProvider(HintProvider* _hints);
-    void refreshLibraries(); // rebuild the "库" root from the shared hint roots
+    void refreshLibraries(); // rebuild the Libraries root from the shared hint roots
 
 protected:
     void showEvent(QShowEvent* _ev) override;

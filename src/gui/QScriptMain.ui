@@ -70,7 +70,7 @@
   <widget class="QStatusBar" name="statusbar"/>
   <widget class="QDockWidget" name="dockOutput">
    <property name="windowTitle">
-    <string>输出</string>
+    <string>Output</string>
    </property>
    <attribute name="dockWidgetArea">
     <number>8</number>
@@ -93,7 +93,7 @@
       <widget class="QTabWidget" name="outputTabs">
        <widget class="QWidget" name="outputRunTab">
         <attribute name="title">
-         <string>输出</string>
+         <string>Output</string>
         </attribute>
        </widget>
       </widget>
@@ -103,7 +103,7 @@
   </widget>
   <widget class="QDockWidget" name="dockDebug">
    <property name="windowTitle">
-    <string>调试</string>
+    <string>Debug</string>
    </property>
    <attribute name="dockWidgetArea">
     <number>2</number>
@@ -130,7 +130,7 @@
   </widget>
   <widget class="QDockWidget" name="dockFiles">
    <property name="windowTitle">
-    <string>目录</string>
+    <string>Folder</string>
    </property>
    <attribute name="dockWidgetArea">
     <number>2</number>
@@ -158,7 +158,7 @@
         </size>
        </property>
        <property name="placeholderText">
-        <string>过滤文件…</string>
+        <string>Filter files…</string>
        </property>
        <property name="clearButtonEnabled">
         <bool>true</bool>
@@ -172,7 +172,7 @@
        </property>
        <column>
         <property name="text">
-         <string>文件</string>
+         <string>Files</string>
         </property>
        </column>
       </widget>

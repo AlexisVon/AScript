@@ -21,14 +21,14 @@ UiTerminal::UiTerminal(QWidget* parent)
     m_output->setMaximumBlockCount(10000);
     m_output->document()->setDocumentMargin(6);
     m_input->setFixedHeight(24); // uniform input height (QSS lacks min-height)
-    m_input->setPlaceholderText("输入（$io_input 等待时可用）");
+    m_input->setPlaceholderText(tr("Input (available when waiting for $io_input)"));
     m_input->hide(); // hidden until inputRequested
 
     auto* copyBtn = new QToolButton(this);
     copyBtn->setIcon(gui::icons::load(QStringLiteral("copy")));
     copyBtn->setIconSize(QSize(14, 14));
     copyBtn->setAutoRaise(true);
-    copyBtn->setToolTip(tr("复制全部输出"));
+    copyBtn->setToolTip(tr("Copy all output"));
     copyBtn->setCursor(Qt::PointingHandCursor);
     connect(copyBtn, &QToolButton::clicked, this, [this] {
         QGuiApplication::clipboard()->setText(m_output->toPlainText());
@@ -37,7 +37,7 @@ UiTerminal::UiTerminal(QWidget* parent)
     clearBtn->setIcon(gui::icons::load(QStringLiteral("trash")));
     clearBtn->setIconSize(QSize(14, 14));
     clearBtn->setAutoRaise(true);
-    clearBtn->setToolTip(tr("清空输出"));
+    clearBtn->setToolTip(tr("Clear output"));
     clearBtn->setCursor(Qt::PointingHandCursor);
     connect(clearBtn, &QToolButton::clicked, m_output, &QPlainTextEdit::clear);
 
@@ -113,8 +113,8 @@ void UiTerminal::setLogPath(const QString& _path) {
 
 void UiTerminal::updateLogButton() {
     if (m_logPath.isEmpty()) {
-        m_logBtn->setText(tr("日志未写入文件"));
-        m_logBtn->setToolTip(tr("当前设置不写会话日志"));
+        m_logBtn->setText(tr("Log not written to file"));
+        m_logBtn->setToolTip(tr("Session logging is disabled in settings"));
         m_logBtn->setEnabled(false);
         return;
     }

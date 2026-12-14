@@ -12,6 +12,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QLibraryInfo>
+#include <QTranslator>
 
 namespace gui {
 
@@ -27,6 +29,16 @@ namespace gui {
 
         // -ui is argv[1] here; a following non-option arg opens in the editor
         QApplication a(_argc, _argv);
+
+        QTranslator qtTranslator;
+        QTranslator appTranslator;
+        if (Settings::effectiveLanguage() == QLatin1String("zh_CN")) {
+            if (qtTranslator.load(QStringLiteral("qtbase_zh_CN"),
+                                  QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+                a.installTranslator(&qtTranslator);
+            if (appTranslator.load(QStringLiteral(":/i18n/ascript_zh_CN.qm")))
+                a.installTranslator(&appTranslator);
+        }
 
         QFontDatabase::addApplicationFont(":/ui/FiraCode.ttf");
 

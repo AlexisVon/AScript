@@ -57,7 +57,7 @@ signals:
     void runRequested(); // forwarded from the editor context menu
     void astRequested();
     void bcRequested();
-    void formatRequested(); // "格式化" from the editor context menu
+    void formatRequested(); // "Format" from the editor context menu
     void cursorPosChanged(int _row, int _col); // current editor cursor, 1-based wrap-aware
     void currentFileChanged(const QString& _path); // tab switch — for file tree sync
     void breakpointToggled(const QString& _path, int _row); // gutter click on an editable doc

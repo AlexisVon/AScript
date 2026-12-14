@@ -1,5 +1,6 @@
 #include "DocModel.h"
 
+#include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -63,8 +64,8 @@ namespace doc {
                     pills.append(QStringLiteral("<code style=\"color:#b8bb26;font-family:'Fira Code'\">\"%1\"</code>")
                                      .arg(esc(e.value)));
                 const QString sep = _compact ? QStringLiteral(" ") : QStringLiteral(" &nbsp;");
-                return QStringLiteral("<div style=\"margin-top:2px;color:#928374\">可选值：%1</div>")
-                    .arg(pills.join(sep));
+                return QStringLiteral("<div style=\"margin-top:2px;color:#928374\">%1</div>")
+                    .arg(QCoreApplication::translate("DocModel", "Values: %1").arg(pills.join(sep)));
             }
             QString html = QStringLiteral("<table cellspacing=\"0\" cellpadding=\"2\" style=\"margin-top:2px\">");
             for (const EnumOption& e : _enums) {
@@ -417,7 +418,8 @@ namespace doc {
         if (!_subtitle.isEmpty())
             html += QStringLiteral("<p style=\"color:#928374\">%1</p>").arg(esc(_subtitle));
         if (_entries.isEmpty() && _areas.isEmpty() && _prototypes.isEmpty() && _wildcard.entries.isEmpty())
-            html += QStringLiteral("<p style=\"color:#a89984\">（无条目）</p>");
+            html += QStringLiteral("<p style=\"color:#a89984\">%1</p>")
+                        .arg(esc(QCoreApplication::translate("DocModel", "(No entries)")));
         for (const Entry& e : _entries) html += overviewRowHtml(e);
         QStringList areaNames = _areas.keys();
         areaNames.sort();

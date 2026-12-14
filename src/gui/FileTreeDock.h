@@ -74,12 +74,12 @@ signals:
     void fileOpened(const QString& _path); // text file double-click (.axc/.json/.txt/.md)
     void axSelected(const QString& _path); // .ax double-click → activate project (open main)
     void axpSelected(const QString& _path); // .axp double-click → readonly dock
-    void propsRequested(const QString& _path); // right-click "属性" → property panel
-    void runRequested(const QString& _path); // right-click "运行" (.ax/.axc/.axp)
-    void runDebugRequested(const QString& _path); // right-click "调试运行"
-    void axConfigRequested(const QString& _path); // right-click "配置(.ax 表单)…"
-    void compileRequested(const QString& _path); // right-click "编译…" (.ax/.axc)
-    void compileTreeRequested(); // empty area "编译文件树…"
+    void propsRequested(const QString& _path); // right-click "Properties" → property panel
+    void runRequested(const QString& _path); // right-click "Run" (.ax/.axc/.axp)
+    void runDebugRequested(const QString& _path); // right-click "Debug"
+    void axConfigRequested(const QString& _path); // right-click "Configure (.ax Form)..."
+    void compileRequested(const QString& _path); // right-click "Compile..." (.ax/.axc)
+    void compileTreeRequested(); // empty area "Compile File Tree..."
     void logMessage(const QString& _msg); // system log
 
 private:

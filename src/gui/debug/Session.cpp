@@ -88,7 +88,7 @@ Session::~Session() {
 
 bool Session::run(const QString& _code, const QString& _filePath, const QString& _cwd, bool _debug) {
     if (isRunning()) {
-        emit logMessage(QStringLiteral("已有运行中的会话"));
+        emit logMessage(tr("A session is already running"));
         return false;
     }
     // drop week-old session logs so the temp dir does not grow without bound
@@ -121,7 +121,7 @@ bool Session::run(const QString& _code, const QString& _filePath, const QString&
         m_req.mode = fi.suffix() == QLatin1String("ax") ? "ax" : "file";
         if (m_req.mode == "file") m_req.source_id = "file:" + fi.canonicalFilePath().toStdString();
     } else {
-        emit logMessage(QStringLiteral("没有可执行的脚本"));
+        emit logMessage(tr("No script to run"));
         return false;
     }
     for (const QString& p : Settings::userLibraryDirs())
@@ -171,7 +171,7 @@ void Session::stop() {
         return;
     }
     m_state = state::stopping;
-    emit logMessage(QStringLiteral("正在停止…"));
+    emit logMessage(tr("Stopping..."));
     m_runner->sendStop();
 }
 
@@ -183,7 +183,7 @@ void Session::submitInput(const QString& _line) {
 void Session::pause_run() {
     if (m_state != state::running) return;
     if (!m_req.debug) {
-        emit logMessage(QStringLiteral("当前运行没有开启调试，无法暂停"));
+        emit logMessage(tr("Debugging is not enabled for this run; cannot pause"));
         return;
     }
     m_runner->send(proto::make_pause());
@@ -265,7 +265,7 @@ void Session::request_view(const QString& _ref) {
 void Session::push_breakpoints(const QString& _path) {
     if (!isRunning() || _path.isEmpty()) return;
     if (!m_req.debug) {
-        emit logMessage(QStringLiteral("当前运行未开启调试，断点仅对下次运行生效"));
+        emit logMessage(tr("Debugging is not enabled for this run; breakpoints will apply on the next run"));
         return;
     }
     if (m_state == state::launching) { // exec has not gone out yet; it carries the list
@@ -367,13 +367,13 @@ void Session::on_ready() {
     }
     if (m_stop_on_ready) {
         m_runner->sendShutdown();
-        finish(false, QStringLiteral("已停止"));
+        finish(false, tr("Stopped"));
         return;
     }
     emit runnerStarted(m_runner->pid());
     if (m_state != state::launching) return;
     if (!m_runner->send(proto::make_exec(m_req))) {
-        finish(false, QStringLiteral("无法把执行命令发给 runner"));
+        finish(false, tr("Failed to send execution command to runner"));
         return;
     }
     m_state = state::running;
@@ -607,7 +607,7 @@ void Session::on_view(const alx::varmap& _p, alx::int_64 _id) {
 void Session::on_exited(int _code, bool _signaled, int _signal, const QString& _stderrTail) {
     if (m_exited_seen) return; // the protocol already reported this run
     if (m_console && m_console_closing) {
-        finish(true, QStringLiteral("控制台已关闭"));
+        finish(true, tr("Console closed"));
         return;
     }
     const QString reason = m_runner ? m_runner->killReason() : QString();
@@ -617,9 +617,9 @@ void Session::on_exited(int _code, bool _signaled, int _signal, const QString& _
     }
     QString message;
     if (_signaled)
-        message = QStringLiteral("runner 崩溃（信号 %1）").arg(_signal);
+        message = tr("Runner crashed (signal %1)").arg(_signal);
     else
-        message = QStringLiteral("runner 异常退出（code %1）").arg(_code);
+        message = tr("Runner exited abnormally (code %1)").arg(_code);
     if (!_stderrTail.trimmed().isEmpty()) message += QStringLiteral("\n") + _stderrTail;
     finish(false, message);
 }
@@ -634,7 +634,7 @@ void Session::finish(bool _ok, const QString& _message) {
         if (!fi.exists() || fi.size() == 0) {
             m_logPath.clear();
             emit logPathChanged(m_logPath);
-            emit logMessage(QStringLiteral("无打印输出，未生成会话日志"));
+            emit logMessage(tr("No output produced; session log not created"));
         }
     }
     emit finished(_ok, _message);
@@ -653,7 +653,7 @@ QString Session::fresh_log() {
     if (!m_run_options.log_file) return QString();
     const QFileInfo dir(QDir::tempPath());
     if (!dir.isDir() || !dir.isWritable()) {
-        emit logMessage(QStringLiteral("无法创建会话日志"));
+        emit logMessage(tr("Failed to create session log"));
         return QString();
     }
     return QDir::temp().filePath(

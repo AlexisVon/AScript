@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QLocale>
 #include <QSettings>
 
 namespace {
@@ -59,6 +60,24 @@ int Settings::uiScalePercent() {
 
 void Settings::setUiScalePercent(int _pct) {
     q().setValue(QStringLiteral("ui/scale"), _pct);
+}
+
+QString Settings::uiLanguage() {
+    const QString v = q().value(QStringLiteral("ui/language"), QStringLiteral("auto")).toString();
+    if (v == QLatin1String("en") || v == QLatin1String("zh_CN")) return v;
+    return QStringLiteral("auto");
+}
+
+void Settings::setUiLanguage(const QString& _lang) {
+    q().setValue(QStringLiteral("ui/language"), _lang);
+}
+
+QString Settings::effectiveLanguage() {
+    const QString v = uiLanguage();
+    if (v != QLatin1String("auto")) return v;
+    return QLocale::system().language() == QLocale::Chinese
+               ? QStringLiteral("zh_CN")
+               : QStringLiteral("en");
 }
 
 bool Settings::formatOnSave() {
@@ -289,47 +308,47 @@ const QList<ShortcutDef>& Settings::allShortcuts() {
     // StandardKey construction needs a running QGuiApplication, so a namespace
     // static here would crash during static init
     static const QList<ShortcutDef> list = {
-        {"file.new", "新建", QKeySequence::New},
-        {"file.open", "打开", QKeySequence::Open},
-        {"file.save", "保存", QKeySequence::Save},
-        {"file.saveAs", "另存为", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)},
-        {"file.saveAll", "全部保存", QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S)},
-        {"file.close", "关闭标签", QKeySequence(Qt::CTRL | Qt::Key_W)},
-        {"file.exit", "退出", QKeySequence::Quit},
-        {"edit.undo", "撤销", QKeySequence::Undo},
-        {"edit.redo", "重做", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)},
-        {"edit.cut", "剪切", QKeySequence::Cut},
-        {"edit.copy", "复制", QKeySequence::Copy},
-        {"edit.paste", "粘贴", QKeySequence::Paste},
-        {"edit.comment", "切换行注释", QKeySequence(Qt::CTRL | Qt::Key_Slash)},
-        {"edit.find", "查找", QKeySequence::Find},
-        {"edit.replace", "替换", QKeySequence(Qt::CTRL | Qt::Key_H)},
-        {"edit.findInFiles", "在目录中搜索", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F)},
-        {"edit.gotoLine", "跳转到行", QKeySequence(Qt::CTRL | Qt::Key_G)},
-        {"edit.gotoDef", "跳转到定义", QKeySequence(Qt::Key_F12)},
-        {"edit.navBack", "返回上一位置", QKeySequence(Qt::ALT | Qt::Key_Left)},
-        {"line.cut", "行剪切", QKeySequence::Cut},
-        {"line.copy", "行复制", QKeySequence::Copy},
-        {"line.paste", "行粘贴", QKeySequence::Paste},
-        {"line.moveUp", "行上移", QKeySequence(Qt::ALT | Qt::Key_Up)},
-        {"line.moveDown", "行下移", QKeySequence(Qt::ALT | Qt::Key_Down)},
-        {"line.insertBelow", "在下方插入新行", QKeySequence(Qt::CTRL | Qt::Key_Return)},
-        {"line.insertAbove", "在上方插入新行", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)},
-        {"debug.run", "调试运行 / 继续", QKeySequence(Qt::Key_F5)},
-        {"debug.runNoDebug", "运行（不调试）", QKeySequence(Qt::CTRL | Qt::Key_F5)},
-        {"debug.rerun", "重新运行", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5)},
-        {"debug.stepOver", "步过", QKeySequence(Qt::Key_F10)},
-        {"debug.stepInto", "步入", QKeySequence(Qt::Key_F11)},
-        {"debug.stepOut", "步出", QKeySequence(Qt::SHIFT | Qt::Key_F11)},
-        {"debug.runToCursor", "运行到光标", QKeySequence(Qt::CTRL | Qt::Key_F10)},
-        {"debug.logpoint", "日志断点（当前行）", QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L)},
-        {"debug.condition", "条件断点（当前行）", QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C)},
-        {"console.open", "打开控制台", QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft)},
-        {"console.reset", "重置控制台", QKeySequence()},
-        {"debug.interrupt", "中断", QKeySequence(Qt::Key_Escape)},
-        {"view.ast", "查看 AST", QKeySequence(Qt::ALT | Qt::Key_A)},
-        {"tool.compile", "编译", QKeySequence(Qt::CTRL | Qt::Key_B)},
-        {"tool.format", "格式化", QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F)},
+        {"file.new", QT_TRANSLATE_NOOP("Settings", "New"), QKeySequence::New},
+        {"file.open", QT_TRANSLATE_NOOP("Settings", "Open"), QKeySequence::Open},
+        {"file.save", QT_TRANSLATE_NOOP("Settings", "Save"), QKeySequence::Save},
+        {"file.saveAs", QT_TRANSLATE_NOOP("Settings", "Save As"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)},
+        {"file.saveAll", QT_TRANSLATE_NOOP("Settings", "Save All"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S)},
+        {"file.close", QT_TRANSLATE_NOOP("Settings", "Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_W)},
+        {"file.exit", QT_TRANSLATE_NOOP("Settings", "Exit"), QKeySequence::Quit},
+        {"edit.undo", QT_TRANSLATE_NOOP("Settings", "Undo"), QKeySequence::Undo},
+        {"edit.redo", QT_TRANSLATE_NOOP("Settings", "Redo"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)},
+        {"edit.cut", QT_TRANSLATE_NOOP("Settings", "Cut"), QKeySequence::Cut},
+        {"edit.copy", QT_TRANSLATE_NOOP("Settings", "Copy"), QKeySequence::Copy},
+        {"edit.paste", QT_TRANSLATE_NOOP("Settings", "Paste"), QKeySequence::Paste},
+        {"edit.comment", QT_TRANSLATE_NOOP("Settings", "Toggle Line Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash)},
+        {"edit.find", QT_TRANSLATE_NOOP("Settings", "Find"), QKeySequence::Find},
+        {"edit.replace", QT_TRANSLATE_NOOP("Settings", "Replace"), QKeySequence(Qt::CTRL | Qt::Key_H)},
+        {"edit.findInFiles", QT_TRANSLATE_NOOP("Settings", "Find in Files"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F)},
+        {"edit.gotoLine", QT_TRANSLATE_NOOP("Settings", "Go to Line"), QKeySequence(Qt::CTRL | Qt::Key_G)},
+        {"edit.gotoDef", QT_TRANSLATE_NOOP("Settings", "Go to Definition"), QKeySequence(Qt::Key_F12)},
+        {"edit.navBack", QT_TRANSLATE_NOOP("Settings", "Navigate Back"), QKeySequence(Qt::ALT | Qt::Key_Left)},
+        {"line.cut", QT_TRANSLATE_NOOP("Settings", "Cut Line"), QKeySequence::Cut},
+        {"line.copy", QT_TRANSLATE_NOOP("Settings", "Copy Line"), QKeySequence::Copy},
+        {"line.paste", QT_TRANSLATE_NOOP("Settings", "Paste Line"), QKeySequence::Paste},
+        {"line.moveUp", QT_TRANSLATE_NOOP("Settings", "Move Line Up"), QKeySequence(Qt::ALT | Qt::Key_Up)},
+        {"line.moveDown", QT_TRANSLATE_NOOP("Settings", "Move Line Down"), QKeySequence(Qt::ALT | Qt::Key_Down)},
+        {"line.insertBelow", QT_TRANSLATE_NOOP("Settings", "Insert Line Below"), QKeySequence(Qt::CTRL | Qt::Key_Return)},
+        {"line.insertAbove", QT_TRANSLATE_NOOP("Settings", "Insert Line Above"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return)},
+        {"debug.run", QT_TRANSLATE_NOOP("Settings", "Run / Continue"), QKeySequence(Qt::Key_F5)},
+        {"debug.runNoDebug", QT_TRANSLATE_NOOP("Settings", "Run Without Debugging"), QKeySequence(Qt::CTRL | Qt::Key_F5)},
+        {"debug.rerun", QT_TRANSLATE_NOOP("Settings", "Rerun"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5)},
+        {"debug.stepOver", QT_TRANSLATE_NOOP("Settings", "Step Over"), QKeySequence(Qt::Key_F10)},
+        {"debug.stepInto", QT_TRANSLATE_NOOP("Settings", "Step Into"), QKeySequence(Qt::Key_F11)},
+        {"debug.stepOut", QT_TRANSLATE_NOOP("Settings", "Step Out"), QKeySequence(Qt::SHIFT | Qt::Key_F11)},
+        {"debug.runToCursor", QT_TRANSLATE_NOOP("Settings", "Run to Cursor"), QKeySequence(Qt::CTRL | Qt::Key_F10)},
+        {"debug.logpoint", QT_TRANSLATE_NOOP("Settings", "Logpoint (Current Line)"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L)},
+        {"debug.condition", QT_TRANSLATE_NOOP("Settings", "Conditional Breakpoint (Current Line)"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C)},
+        {"console.open", QT_TRANSLATE_NOOP("Settings", "Open Console"), QKeySequence(Qt::CTRL | Qt::Key_QuoteLeft)},
+        {"console.reset", QT_TRANSLATE_NOOP("Settings", "Reset Console"), QKeySequence()},
+        {"debug.interrupt", QT_TRANSLATE_NOOP("Settings", "Interrupt"), QKeySequence(Qt::Key_Escape)},
+        {"view.ast", QT_TRANSLATE_NOOP("Settings", "View AST"), QKeySequence(Qt::ALT | Qt::Key_A)},
+        {"tool.compile", QT_TRANSLATE_NOOP("Settings", "Compile"), QKeySequence(Qt::CTRL | Qt::Key_B)},
+        {"tool.format", QT_TRANSLATE_NOOP("Settings", "Format"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F)},
     };
     return list;
 }

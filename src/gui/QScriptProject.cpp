@@ -54,7 +54,7 @@ QScriptProject::QScriptProject(QWidget* parent, const QString& _axPath)
     connect(ui->addPathBtn, &QPushButton::clicked, this, [this] {
         const QDir base(QFileInfo(m_axPath).absolutePath());
         const QString dir = QFileDialog::getExistingDirectory(
-            this, "添加搜索路径", base.exists() ? base.absolutePath() : QString());
+            this, tr("Add Search Path"), base.exists() ? base.absolutePath() : QString());
         if (dir.isEmpty()) return;
         const QString rel = base.exists() ? base.relativeFilePath(dir) : dir;
         if (ui->pathList->findItems(rel, Qt::MatchExactly).isEmpty()) {
@@ -70,7 +70,7 @@ QScriptProject::QScriptProject(QWidget* parent, const QString& _axPath)
     connect(ui->addDocPathBtn, &QPushButton::clicked, this, [this] {
         const QDir base(QFileInfo(m_axPath).absolutePath());
         const QString dir = QFileDialog::getExistingDirectory(
-            this, "添加提示目录", base.exists() ? base.absolutePath() : QString());
+            this, tr("Add Hint Directory"), base.exists() ? base.absolutePath() : QString());
         if (dir.isEmpty()) return;
         const QString rel = base.exists() ? base.relativeFilePath(dir) : dir;
         if (ui->docPathList->findItems(rel, Qt::MatchExactly).isEmpty()) {
@@ -86,14 +86,14 @@ QScriptProject::QScriptProject(QWidget* parent, const QString& _axPath)
     connect(ui->browseHintBtn, &QPushButton::clicked, this, [this] {
         const QDir base(QFileInfo(m_axPath).absolutePath());
         const QString f = QFileDialog::getOpenFileName(
-            this, "选择 hint JSON", base.exists() ? base.absolutePath() : QString(), "*.json");
+            this, tr("Select Hint JSON"), base.exists() ? base.absolutePath() : QString(), "*.json");
         if (f.isEmpty()) return;
         ui->hintEdit->setText(base.exists() ? base.relativeFilePath(f) : f);
     });
     connect(ui->browseOutBtn, &QPushButton::clicked, this, [this] {
         const QDir base(QFileInfo(m_axPath).absolutePath());
         const QString dir = QFileDialog::getExistingDirectory(
-            this, "选择输出目录", base.exists() ? base.absolutePath() : QString());
+            this, tr("Select Output Directory"), base.exists() ? base.absolutePath() : QString());
         if (dir.isEmpty()) return;
         ui->outEdit->setText(base.exists() ? base.relativeFilePath(dir) : dir);
     });
@@ -150,7 +150,7 @@ void QScriptProject::loadValues() {
     ui->outEdit->clear();
 
     if (m_axPath.isEmpty() || QFileInfo(m_axPath).size() == 0) {
-        ui->statusLabel->setText("新建 .ax 配置");
+        ui->statusLabel->setText(tr("New .ax Project"));
         updatePathPlaceholder(ui->pathList);
         updatePathPlaceholder(ui->docPathList);
         return;
@@ -158,7 +158,7 @@ void QScriptProject::loadValues() {
     core::project::ax_config ax;
     std::string err;
     if (!core::project::parse_ax(m_axPath.toStdString(), ax, err)) {
-        ui->statusLabel->setText("配置解析失败: " + QString::fromStdString(err));
+        ui->statusLabel->setText(tr("Failed to parse config: %1").arg(QString::fromStdString(err)));
         updatePathPlaceholder(ui->pathList);
         updatePathPlaceholder(ui->docPathList);
         return;
@@ -191,7 +191,7 @@ void QScriptProject::loadValues() {
 void QScriptProject::updatePathPlaceholder(QListWidget* _list) {
     if (_list->count() > 0) return;
     const bool docs = _list == ui->docPathList;
-    auto* item = new QListWidgetItem(docs ? QStringLiteral("尚未添加提示目录") : QStringLiteral("尚未添加搜索路径"), _list);
+    auto* item = new QListWidgetItem(docs ? tr("No hint directories added") : tr("No search paths added"), _list);
     item->setFlags(Qt::NoItemFlags);
     item->setData(Qt::UserRole, true); // sentinel: never saved as a path
     item->setForeground(QColor(0x92, 0x83, 0x74));
@@ -200,11 +200,11 @@ void QScriptProject::updatePathPlaceholder(QListWidget* _list) {
 void QScriptProject::saveValues() {
     const QString main = ui->mainBox->currentText().trimmed();
     if (main.isEmpty()) {
-        QMessageBox::warning(this, "工程配置", "main 不能为空——请选择起始 axc 脚本");
+        QMessageBox::warning(this, tr("Project Settings"), tr("main cannot be empty — please select an entry .axc script"));
         return;
     }
     if (m_axPath.isEmpty()) { // defensive: location usually picked before open
-        m_axPath = QFileDialog::getSaveFileName(this, "新建 .ax 工程配置", QString(), "*.ax");
+        m_axPath = QFileDialog::getSaveFileName(this, tr("New .ax Project"), QString(), "*.ax");
         if (m_axPath.isEmpty()) return;
         populateMainList(); // candidates appear once the dir is known
         ui->statusLabel->setText(QFileInfo(m_axPath).fileName());
@@ -249,7 +249,7 @@ void QScriptProject::saveValues() {
     const std::string json = alx::json_doc::to_string(alx::json_value(std::move(o)), false);
     QFile f(m_axPath);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        QMessageBox::warning(this, "工程配置", "无法写入 " + m_axPath);
+        QMessageBox::warning(this, tr("Project Settings"), tr("Unable to write %1").arg(m_axPath));
         return;
     }
     f.write(json.data(), static_cast<qint64>(json.size()));

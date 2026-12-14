@@ -36,20 +36,19 @@ CompilePanel::CompilePanel(QWidget* parent, const QString& _dir, const QString& 
 void CompilePanel::buildUi() {
     setFixedWidth(500);
 
-    auto* titleRow = gui::titleRow(tr("编译"), this, [this] { hide(); });
+    auto* titleRow = gui::titleRow(tr("Compile"), this, [this] { hide(); });
 
     m_scope = new QComboBox(this);
     m_scope->setFixedHeight(24);
     const QString file = m_selectedFile.isEmpty() ? m_currentFile : m_selectedFile;
     const QString suffix = QFileInfo(file).suffix();
     const bool fileOk = !file.isEmpty() && (suffix == "ax" || suffix == "axc");
-    if (fileOk) m_scope->addItem(tr("文件: ") + QFileInfo(file).fileName(), int(ScopeFile));
+    if (fileOk) m_scope->addItem(tr("File: %1").arg(QFileInfo(file).fileName()), int(ScopeFile));
     if (!m_projectAx.isEmpty())
-        m_scope->addItem(tr("工程: ") + (m_projectName.isEmpty() ? QFileInfo(m_projectAx).completeBaseName()
-                                                                 : m_projectName),
+        m_scope->addItem(tr("Project: %1").arg(m_projectName.isEmpty() ? QFileInfo(m_projectAx).completeBaseName() : m_projectName),
                          int(ScopeProject));
-    if (!m_dir.isEmpty()) m_scope->addItem(tr("文件树全部 .axc"), int(ScopeTree));
-    if (m_scope->count() == 0) m_scope->addItem(tr("无可编译目标"));
+    if (!m_dir.isEmpty()) m_scope->addItem(tr("All .axc in File Tree"), int(ScopeTree));
+    if (m_scope->count() == 0) m_scope->addItem(tr("No compile target"));
 
     int want = ScopeFile;
     if (m_treeFirst) want = m_projectAx.isEmpty() ? ScopeTree : ScopeProject;
@@ -63,18 +62,19 @@ void CompilePanel::buildUi() {
     dirLay->setSpacing(4);
     m_outDir = new QLineEdit(dirRow);
     m_outDir->setFixedHeight(24);
-    m_outDir->setPlaceholderText(tr("未配置，请选择"));
+    m_outDir->setPlaceholderText(tr("Not set, please select"));
     m_outDir->setText(configuredOutDir());
-    auto* browse = new QPushButton(tr("浏览…"), dirRow);
-    browse->setFixedSize(64, 24);
+    auto* browse = new QPushButton(tr("Browse..."), dirRow);
+    browse->setFixedHeight(24);
+    browse->setMinimumWidth(64);
     dirLay->addWidget(m_outDir, 1);
     dirLay->addWidget(browse);
 
     m_target = new QComboBox(this);
     m_target->setFixedHeight(24);
-    m_target->addItem(tr("字节码 (bc)"), int(alx::script::compile_target::bc));
+    m_target->addItem(tr("Bytecode (bc)"), int(alx::script::compile_target::bc));
     m_target->addItem(tr("AST (ast)"), int(alx::script::compile_target::ast));
-    m_target->addItem(tr("字节码 + AST (both)"), int(alx::script::compile_target::both));
+    m_target->addItem(tr("Bytecode + AST (both)"), int(alx::script::compile_target::both));
     const int tidx = m_target->findData(Settings::compileTarget());
     m_target->setCurrentIndex(tidx >= 0 ? tidx : 0);
 
@@ -82,11 +82,11 @@ void CompilePanel::buildUi() {
     auto* optLay = new QHBoxLayout(optRow);
     optLay->setContentsMargins(0, 0, 0, 0);
     optLay->setSpacing(12);
-    m_debug = new QCheckBox(tr("调试信息"), optRow);
-    m_debug->setToolTip(tr("在产物中写入语句位置（debug_enable）"));
+    m_debug = new QCheckBox(tr("Debug Info"), optRow);
+    m_debug->setToolTip(tr("Include statement locations in output (debug_enable)"));
     m_debug->setChecked(Settings::compileDebug());
-    m_embed = new QCheckBox(tr("embed 闭包"), optRow);
-    m_embed->setToolTip(tr("import 全部内嵌；link/env 变为编译错误"));
+    m_embed = new QCheckBox(tr("Embed Closure"), optRow);
+    m_embed->setToolTip(tr("Inline all imports; link/env become compile errors"));
     m_embed->setChecked(Settings::compileEmbed());
     optLay->addWidget(m_debug);
     optLay->addWidget(m_embed);
@@ -95,10 +95,10 @@ void CompilePanel::buildUi() {
     auto* form = new QFormLayout;
     form->setHorizontalSpacing(8);
     form->setVerticalSpacing(8);
-    form->addRow(tr("范围"), m_scope);
-    form->addRow(tr("输出目录"), dirRow);
-    form->addRow(tr("产物"), m_target);
-    form->addRow(tr("选项"), optRow);
+    form->addRow(tr("Scope"), m_scope);
+    form->addRow(tr("Output Dir"), dirRow);
+    form->addRow(tr("Target"), m_target);
+    form->addRow(tr("Options"), optRow);
 
     m_result = new QPlainTextEdit(this);
     m_result->setObjectName(QStringLiteral("compileResult"));
@@ -106,13 +106,14 @@ void CompilePanel::buildUi() {
     m_result->setFixedHeight(120);
     m_result->setFont(QFont(Settings::editorFont(), Settings::outputFontSize()));
     m_result->document()->setDocumentMargin(6);
-    m_result->setPlainText(tr("输出目录必选；编译结果会显示在这里。"));
+    m_result->setPlainText(tr("Output directory is required; compile results will appear here."));
 
-    m_runBtn = new QPushButton(tr("编译"), this);
+    m_runBtn = new QPushButton(tr("Compile"), this);
     m_runBtn->setProperty("primary", true);
-    m_runBtn->setFixedSize(72, 26);
+    m_runBtn->setFixedHeight(26);
+    m_runBtn->setMinimumWidth(72);
     if (m_scope->currentData().isValid() == false) m_runBtn->setEnabled(false);
-    auto* closeBtn = new QPushButton(tr("关闭"), this);
+    auto* closeBtn = new QPushButton(tr("Close"), this);
     closeBtn->setFixedSize(64, 26);
 
     auto* btnRow = new QHBoxLayout;
@@ -130,7 +131,7 @@ void CompilePanel::buildUi() {
 
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString dir =
-            QFileDialog::getExistingDirectory(this, tr("选择输出目录"), m_outDir->text());
+            QFileDialog::getExistingDirectory(this, tr("Select Output Directory"), m_outDir->text());
         if (dir.isEmpty()) return;
         m_outDir->setText(dir);
         m_outAuto = false; // a browsed directory survives scope changes
@@ -145,16 +146,16 @@ void CompilePanel::buildUi() {
 
 void CompilePanel::runCompile() {
     if (!m_scope->currentData().isValid()) {
-        setResult(tr("没有可编译的目标"), true);
+        setResult(tr("No target to compile"), true);
         return;
     }
     const QString outDir = m_outDir->text().trimmed();
     if (outDir.isEmpty()) {
-        setResult(tr("请选择输出目录"), true);
+        setResult(tr("Please select an output directory"), true);
         return;
     }
     if (!QFileInfo(outDir).isDir() && !QDir().mkpath(outDir)) {
-        setResult(tr("无法创建输出目录: ") + outDir, true);
+        setResult(tr("Unable to create output directory: %1").arg(outDir), true);
         return;
     }
     const bool debug = m_debug->isChecked();
@@ -236,13 +237,13 @@ void CompilePanel::runCompile() {
             const QString out = QDir(outDir).filePath(QFileInfo(abs).completeBaseName() + ".axp");
             compileScript(abs, out);
         } else {
-            failLine(abs, tr("不是 .ax/.axc"));
+            failLine(abs, tr("Not a .ax/.axc file"));
         }
     } else if (scope == ScopeProject) {
-        if (m_projectAx.isEmpty()) failLine(m_projectAx, tr("没有工程"));
+        if (m_projectAx.isEmpty()) failLine(m_projectAx, tr("No active project"));
         else compileAx(m_projectAx);
     } else if (m_dir.isEmpty()) {
-        setResult(tr("没有打开文件夹"), true);
+        setResult(tr("No folder open"), true);
         return;
     } else {
         QStringList files;
@@ -250,7 +251,7 @@ void CompilePanel::runCompile() {
         while (it.hasNext()) files.append(it.next());
         files.sort();
         if (files.isEmpty()) {
-            setResult(tr("文件树中没有 .axc"), true);
+            setResult(tr("No .axc files found in file tree"), true);
             return;
         }
         for (const QString& file : files) {
@@ -265,11 +266,11 @@ void CompilePanel::runCompile() {
 
     QString text = lines.join('\n');
     if (!dirty.isEmpty())
-        text.prepend(tr("注意: 以下文件有未保存修改，编译使用磁盘版本:\n  ") +
+        text.prepend(tr("Note: The following files have unsaved changes; compiling from disk:\n  ") +
                      dirty.join(QStringLiteral("\n  ")) + QStringLiteral("\n\n"));
-    text += QStringLiteral("\n\n") + tr("成功 %1 / 失败 %2").arg(ok).arg(fail);
+    text += QStringLiteral("\n\n") + tr("Succeeded: %1 / Failed: %2").arg(ok).arg(fail);
     setResult(text, fail > 0);
-    emit logMessage(tr("编译: 成功 %1 / 失败 %2").arg(ok).arg(fail));
+    emit logMessage(tr("Compile: %1 succeeded / %2 failed").arg(ok).arg(fail));
 }
 
 QString CompilePanel::configuredOutDir() const {

@@ -13,7 +13,7 @@
 // QSettings override) consumed by menus (QScriptMain) and the editor.
 struct ShortcutDef {
     const char* id; // QSettings key: "shortcut/<id>"
-    const char* name; // display name (Chinese, shown in the settings page)
+    const char* name; // display name (English source key, translated via "Settings" context)
     QKeySequence def;
 };
 
@@ -27,6 +27,9 @@ public:
     static int outputFontSize(); // terminal + system log + debug panes, default 11
     static int uiScalePercent(); // whole-UI scale, 100/125/150/175/200; restart to apply
     static void setUiScalePercent(int _pct);
+    static QString uiLanguage(); // "auto" / "en" / "zh_CN"; restart to apply
+    static void setUiLanguage(const QString& _lang);
+    static QString effectiveLanguage(); // resolved "en" or "zh_CN" (system Chinese -> zh_CN, else en)
     static bool formatOnSave(); // prtfmt on save for .axc files, default true
     static void setFormatOnSave(bool _on);
 

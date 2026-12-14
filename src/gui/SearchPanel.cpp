@@ -55,7 +55,7 @@ SearchPanel::SearchPanel(QWidget* _parent)
     bar->setSpacing(4);
 
     m_query = new QLineEdit(this);
-    m_query->setPlaceholderText(tr("在目录或已打开文件中搜索…"));
+    m_query->setPlaceholderText(tr("Search in folder or open files..."));
     m_query->setFixedHeight(24);
 
     auto makeToggle = [this](const QString& _text, const QString& _tip) {
@@ -68,21 +68,21 @@ SearchPanel::SearchPanel(QWidget* _parent)
         b->setCursor(Qt::PointingHandCursor);
         return b;
     };
-    m_caseBtn = makeToggle(QStringLiteral("Aa"), tr("区分大小写"));
-    m_regexBtn = makeToggle(QStringLiteral(".*"), tr("正则表达式"));
+    m_caseBtn = makeToggle(QStringLiteral("Aa"), tr("Match Case"));
+    m_regexBtn = makeToggle(QStringLiteral(".*"), tr("Regular Expression"));
 
     m_extFilter = new QLineEdit(this);
-    m_extFilter->setPlaceholderText(tr("后缀如 axc,ax,json"));
-    m_extFilter->setToolTip(tr("留空搜索所有文本文件；多个后缀用逗号或空格分隔"));
+    m_extFilter->setPlaceholderText(tr("Extensions e.g. axc,ax,json"));
+    m_extFilter->setToolTip(tr("Leave empty to search all text files; separate extensions with commas or spaces"));
     m_extFilter->setText(QStringLiteral("axc, ax, json, md, txt"));
     m_extFilter->setFixedWidth(150);
     m_extFilter->setFixedHeight(24);
 
-    auto* goBtn = new QPushButton(tr("搜索"), this);
+    auto* goBtn = new QPushButton(tr("Search"), this);
     goBtn->setProperty("primary", true);
     goBtn->setFixedHeight(24);
 
-    m_summary = new QLabel(tr("就绪"), this);
+    m_summary = new QLabel(tr("Ready"), this);
     m_summary->setStyleSheet(QStringLiteral("color:#a89984;padding:0 4px;"));
 
     bar->addWidget(m_query, 1);
@@ -141,7 +141,7 @@ void SearchPanel::runSearch() {
     m_results->clear();
     const QString pattern = m_query->text();
     if (pattern.isEmpty()) {
-        m_summary->setText(tr("请输入关键词"));
+        m_summary->setText(tr("Enter search text"));
         return;
     }
     const bool cs = m_caseBtn->isChecked();
@@ -149,7 +149,7 @@ void SearchPanel::runSearch() {
     if (rx) {
         QRegularExpression re(pattern);
         if (!re.isValid()) {
-            m_summary->setText(tr("正则无效: ") + re.errorString());
+            m_summary->setText(tr("Invalid regex: %1").arg(re.errorString()));
             return;
         }
     }
@@ -200,8 +200,8 @@ void SearchPanel::runSearch() {
     }
 
     m_summary->setText(totalHits >= kMaxMatches
-                           ? tr("%1+ 处匹配，%2 个文件（已达上限）").arg(totalHits).arg(totalFiles)
-                           : tr("%1 处匹配，%2 个文件").arg(totalHits).arg(totalFiles));
+                           ? tr("%1+ matches in %2 files (limit reached)").arg(totalHits).arg(totalFiles)
+                           : tr("%1 matches in %2 files").arg(totalHits).arg(totalFiles));
 }
 
 void SearchPanel::searchText(const QString& _path, const QString& _displayPath, const QString& _text,

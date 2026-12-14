@@ -82,11 +82,11 @@ FileTreeDock::FileTreeDock(QWidget* _parent)
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
 
-    auto* header = new QLabel(tr("文件树"), this);
+    auto* header = new QLabel(tr("File Tree"), this);
     header->setStyleSheet(QStringLiteral("color:#928374;padding:4px 6px;background:transparent;"));
     lay->addWidget(header);
 
-    m_empty = new QLabel(tr("未打开目录\n使用「文件 → 打开目录」选择文件夹"), this);
+    m_empty = new QLabel(tr("No folder open\nUse File → Open Folder to select a directory"), this);
     m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setWordWrap(true);
     m_empty->setStyleSheet(QStringLiteral("color:#928374;background:transparent;"));
@@ -94,7 +94,7 @@ FileTreeDock::FileTreeDock(QWidget* _parent)
 
     m_searchBox = new QLineEdit(this);
     m_searchBox->setMinimumHeight(24);
-    m_searchBox->setPlaceholderText("过滤文件…");
+    m_searchBox->setPlaceholderText(tr("Filter files..."));
     m_searchBox->setClearButtonEnabled(true);
     lay->addWidget(m_searchBox);
 
@@ -156,11 +156,11 @@ void FileTreeDock::buildTree() {
     connect(m_tree, &QTreeView::customContextMenuRequested, this, &FileTreeDock::fileTreeMenu);
 
     connect(m_proxy, &NameFilterProxy::fileMoved, this, [this](const QString& _from, const QString& _to) {
-        emit logMessage("移动: " + _from + " → " + _to);
+        emit logMessage(tr("Moved: %1 → %2").arg(_from, _to));
     });
     connect(m_fsModel, &QFileSystemModel::fileRenamed, this,
             [this](const QString&, const QString& _old, const QString& _new) {
-                emit logMessage("重命名: " + _old + " → " + _new);
+                emit logMessage(tr("Renamed: %1 → %2").arg(_old, _new));
             });
 }
 
@@ -182,7 +182,7 @@ void FileTreeDock::setRootPath(const QString& _path) {
     m_empty->hide();
     m_searchBox->show();
     m_tree->show();
-    emit logMessage("打开目录: " + _path);
+    emit logMessage(tr("Opened folder: %1").arg(_path));
 }
 
 void FileTreeDock::clearRoot() {
@@ -242,54 +242,55 @@ void FileTreeDock::fileTreeMenu(const QPoint& _pos) {
     const QDir dir(baseDir);
 
     QMenu menu(this);
-    QAction* newFile = menu.addAction("新建文件");
-    QAction* newDir = menu.addAction("新建文件夹");
+    QAction* newFile = menu.addAction(tr("New File"));
+    QAction* newDir = menu.addAction(tr("New Folder"));
     const bool onFileNode = src.isValid() && !m_fsModel->isDir(src);
-    QAction* newAx = onFileNode ? nullptr : menu.addAction("新建 .ax 配置…");
+    QAction* newAx = onFileNode ? nullptr : menu.addAction(tr("New .ax Config..."));
     menu.addSeparator();
-    QAction* rename = src.isValid() ? menu.addAction("重命名") : nullptr;
-    QAction* del = src.isValid() ? menu.addAction("删除") : nullptr;
+    QAction* rename = src.isValid() ? menu.addAction(tr("Rename")) : nullptr;
+    QAction* del = src.isValid() ? menu.addAction(tr("Delete")) : nullptr;
     menu.addSeparator();
     const QString ext = onFileNode ? QFileInfo(m_fsModel->filePath(src)).suffix() : QString();
     const bool isAx = ext == "ax";
     const bool canRun = onFileNode && (isAx || ext == "axc" || ext == "axp");
-    QAction* axSet = isAx ? menu.addAction("设为工程") : nullptr;
-    QAction* axRun = canRun ? menu.addAction("运行") : nullptr;
-    QAction* axRunDebug = canRun ? menu.addAction("调试运行") : nullptr;
-    QAction* axConf = isAx ? menu.addAction("配置(.ax 表单)…") : nullptr;
+    QAction* axSet = isAx ? menu.addAction(tr("Set as Active Project")) : nullptr;
+    QAction* axRun = canRun ? menu.addAction(tr("Run")) : nullptr;
+    QAction* axRunDebug = canRun ? menu.addAction(tr("Debug")) : nullptr;
+    QAction* axConf = isAx ? menu.addAction(tr("Configure (.ax Form)...")) : nullptr;
     const bool canCompile = onFileNode && (isAx || ext == "axc");
-    QAction* compile = canCompile ? menu.addAction("编译…") : nullptr;
+    QAction* compile = canCompile ? menu.addAction(tr("Compile...")) : nullptr;
     QAction* compileTree =
-        (!src.isValid() && !m_lastDir.isEmpty()) ? menu.addAction("编译文件树…") : nullptr;
-    QAction* props = menu.addAction("属性");
-    QAction* copyPath = src.isValid() ? menu.addAction("复制路径") : nullptr;
+        (!src.isValid() && !m_lastDir.isEmpty()) ? menu.addAction(tr("Compile File Tree...")) : nullptr;
+    QAction* props = menu.addAction(tr("Properties"));
+    QAction* copyPath = src.isValid() ? menu.addAction(tr("Copy Path")) : nullptr;
     QAction* picked = menu.exec(m_tree->viewport()->mapToGlobal(_pos));
     if (!picked) return;
 
     const QString filePath = src.isValid() ? m_fsModel->filePath(src) : QString();
 
     if (picked == newAx) {
+        const QString defName = tr("project.ax");
         gui::promptText(
-            this, QStringLiteral("新建 .ax 配置"), QStringLiteral("文件名:"), QStringLiteral("新工程.ax"),
+            this, tr("New .ax Config"), tr("File name:"), defName,
             [this, baseDir](const QString& _raw) {
                 const QString name = _raw.trimmed();
                 if (name.isEmpty()) return;
                 const QString full = name.endsWith(".ax") ? name : name + ".ax";
                 const QString path = QDir(baseDir).filePath(full);
                 if (QFileInfo::exists(path)) {
-                    QMessageBox::warning(this, "新建 .ax 配置", "已存在: " + full);
+                    QMessageBox::warning(this, tr("New .ax Config"), tr("Already exists: %1").arg(full));
                     return;
                 }
                 QFile f(path);
                 if (!f.open(QIODevice::WriteOnly))
-                    QMessageBox::warning(this, "新建 .ax 配置", "无法创建 " + full);
+                    QMessageBox::warning(this, tr("New .ax Config"), tr("Unable to create %1").arg(full));
                 else {
-                    emit logMessage("新建 .ax 配置: " + path);
+                    emit logMessage(tr("Created .ax config: %1").arg(path));
                     m_fsModel->fetchMore(m_fsModel->index(baseDir));
                     emit axConfigRequested(path); // open the form for the empty file
                 }
             },
-            3);
+            defName.lastIndexOf('.'));
     } else if (picked == axSet) {
         emit axSelected(filePath);
     } else if (picked == axRun) {
@@ -307,36 +308,36 @@ void FileTreeDock::fileTreeMenu(const QPoint& _pos) {
     } else if (picked == copyPath) {
         QGuiApplication::clipboard()->setText(filePath);
     } else if (picked == newFile) {
-        gui::promptText(this, QStringLiteral("新建文件"), QStringLiteral("文件名:"), QString(),
+        gui::promptText(this, tr("New File"), tr("File name:"), QString(),
                         [this, dir](const QString& _raw) {
                             const QString name = _raw.trimmed();
                             if (name.isEmpty()) return;
                             const QString path = dir.filePath(name);
                             if (QFileInfo::exists(path)) {
-                                QMessageBox::warning(this, "新建文件", "已存在: " + name);
+                                QMessageBox::warning(this, tr("New File"), tr("Already exists: %1").arg(name));
                                 return;
                             }
                             QFile f(path);
                             if (!f.open(QIODevice::WriteOnly))
-                                QMessageBox::warning(this, "新建文件", "无法创建 " + name);
+                                QMessageBox::warning(this, tr("New File"), tr("Unable to create %1").arg(name));
                             else {
-                                emit logMessage("新建文件: " + path);
+                                emit logMessage(tr("Created file: %1").arg(path));
                                 m_fsModel->fetchMore(m_fsModel->index(dir.path()));
                             }
                         });
     } else if (picked == newDir) {
-        gui::promptText(this, QStringLiteral("新建文件夹"), QStringLiteral("文件夹名:"), QString(),
+        gui::promptText(this, tr("New Folder"), tr("Folder name:"), QString(),
                         [this, dir](const QString& _raw) {
                             const QString name = _raw.trimmed();
                             if (name.isEmpty()) return;
                             if (QFileInfo::exists(dir.filePath(name))) {
-                                QMessageBox::warning(this, "新建文件夹", "已存在: " + name);
+                                QMessageBox::warning(this, tr("New Folder"), tr("Already exists: %1").arg(name));
                                 return;
                             }
                             if (!dir.mkdir(name))
-                                QMessageBox::warning(this, "新建文件夹", "无法创建 " + name);
+                                QMessageBox::warning(this, tr("New Folder"), tr("Unable to create %1").arg(name));
                             else {
-                                emit logMessage("新建文件夹: " + dir.filePath(name));
+                                emit logMessage(tr("Created folder: %1").arg(dir.filePath(name)));
                                 m_fsModel->fetchMore(m_fsModel->index(dir.path()));
                             }
                         });
@@ -344,11 +345,11 @@ void FileTreeDock::fileTreeMenu(const QPoint& _pos) {
         m_tree->edit(m_proxy->mapFromSource(src));
     } else if (picked == del) {
         const QString path = m_fsModel->filePath(src);
-        if (QMessageBox::question(this, "删除", "确定删除 " + path + " ?") != QMessageBox::Yes) return;
+        if (QMessageBox::question(this, tr("Delete"), tr("Delete %1?").arg(path)) != QMessageBox::Yes) return;
         const bool ok = m_fsModel->isDir(src) ? QDir(path).removeRecursively() : QFile::remove(path);
         if (!ok)
-            QMessageBox::warning(this, "删除", "无法删除 " + path);
+            QMessageBox::warning(this, tr("Delete"), tr("Unable to delete %1").arg(path));
         else
-            emit logMessage("删除: " + path);
+            emit logMessage(tr("Deleted: %1").arg(path));
     }
 }

@@ -4,6 +4,7 @@
 #include "QtCompat.h"
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -27,7 +28,7 @@ QHBoxLayout* gui::titleRow(const QString& _title, QWidget* _parent,
     closeBtn->setIcon(gui::icons::load(QStringLiteral("close")));
     closeBtn->setIconSize(QSize(14, 14));
     closeBtn->setAutoRaise(true);
-    closeBtn->setToolTip(QObject::tr("关闭"));
+    closeBtn->setToolTip(QCoreApplication::translate("EmbedWidget", "Close"));
     QObject::connect(closeBtn, &QToolButton::clicked, _parent, _onClose);
     row->addWidget(title);
     row->addStretch();
@@ -82,8 +83,8 @@ void gui::promptText(QWidget* _host, const QString& _title, const QString& _hint
     auto* btnRow = new QHBoxLayout;
     btnRow->setSpacing(6);
     btnRow->addStretch();
-    auto* cancelBtn = new QPushButton(QObject::tr("取消"), panel);
-    auto* okBtn = new QPushButton(QObject::tr("确定"), panel);
+    auto* cancelBtn = new QPushButton(QCoreApplication::translate("EmbedWidget", "Cancel"), panel);
+    auto* okBtn = new QPushButton(QCoreApplication::translate("EmbedWidget", "OK"), panel);
     okBtn->setProperty("primary", true);
     QObject::connect(cancelBtn, &QPushButton::clicked, panel, closePanel);
     QObject::connect(okBtn, &QPushButton::clicked, panel, accept);

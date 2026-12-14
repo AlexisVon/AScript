@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(AScript VERSION 1.2.0 LANGUAGES CXX)
+project(AScript VERSION 1.2.1 LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
 # Compiler / standard
@@ -247,7 +247,7 @@ endif()
 # axc-gui (Qt6)
 # ---------------------------------------------------------------------------
 if(BUILD_GUI)
-    find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets Svg)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets Svg LinguistTools)
     set(CMAKE_AUTOMOC ON)
     set(CMAKE_AUTOUIC ON)
     set(CMAKE_AUTORCC ON)
@@ -290,6 +290,11 @@ if(BUILD_GUI)
         src/gui/QScriptProject.cpp
         src/gui/Settings.cpp
         res/gui/AScript.qrc
+    )
+
+    qt6_add_translations(axc-gui
+        TS_FILES res/gui/i18n/ascript_zh_CN.ts
+        RESOURCE_PREFIX "/i18n"
     )
 
     target_include_directories(axc-gui
@@ -335,6 +340,11 @@ if(BUILD_GUI_TESTS)
     )
 
     set_target_properties(axc-gui-test PROPERTIES AUTOMOC ON)
+
+    qt6_add_translations(axc-gui
+        TS_FILES res/gui/i18n/ascript_zh_CN.ts
+        RESOURCE_PREFIX "/i18n"
+    )
 
     target_include_directories(axc-gui-test
         PRIVATE

@@ -704,7 +704,8 @@ namespace {
         ::kill(static_cast<int>(s.pid()), SIGKILL);
         check(wait_finished(s, 5000), "crash ends the session");
         check(r.got_finished && !r.ok, "crash reports failure");
-        check(r.message.contains(QStringLiteral("崩溃")) || r.message.contains(QStringLiteral("异常")),
+        check(r.message.contains(QStringLiteral("crashed"), Qt::CaseInsensitive) ||
+                  r.message.contains(QStringLiteral("unexpected"), Qt::CaseInsensitive),
               "crash is classified");
 #endif
     }
@@ -1055,7 +1056,7 @@ namespace {
         check(announced.isEmpty() || !QFile::exists(announced), "no log file was created");
         bool warned = false;
         for (const QString& m : messages)
-            if (m.contains(QStringLiteral("无打印输出"))) warned = true;
+            if (m.contains(QStringLiteral("No output"), Qt::CaseInsensitive)) warned = true;
         check(warned, "the GUI explains why the log is missing");
     }
 } // namespace

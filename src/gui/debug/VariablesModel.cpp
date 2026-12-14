@@ -131,7 +131,7 @@ QVariant VariablesModel::data(const QModelIndex& _index, int _role) const {
         return tip;
     }
     if (_role == Qt::ToolTipRole && _index.column() == 2 && n->kind == QLatin1String("handle"))
-        return QStringLiteral("打开视图");
+        return tr("Open View");
     return {};
 }
 
@@ -170,9 +170,9 @@ Qt::ItemFlags VariablesModel::flags(const QModelIndex& _index) const {
 QVariant VariablesModel::headerData(int _section, Qt::Orientation _orientation, int _role) const {
     if (_role != Qt::DisplayRole) return {};
     if (_orientation != Qt::Horizontal) return {};
-    if (_section == 0) return QStringLiteral("名称");
-    if (_section == 2) return QStringLiteral("视图");
-    return QStringLiteral("值");
+    if (_section == 0) return tr("Name");
+    if (_section == 2) return tr("View");
+    return tr("Value");
 }
 
 bool VariablesModel::hasChildren(const QModelIndex& _parent) const {

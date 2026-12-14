@@ -4,6 +4,7 @@
 #include "Settings.h"
 #include "core/core.h"
 
+#include <QCoreApplication>
 #include <QFont>
 #include <QLineEdit>
 #include <QScrollBar>
@@ -174,7 +175,8 @@ namespace {
         }
 
         Q_ASSERT_X(false, "LangRefDock::blockHtml", "unknown block type");
-        return QStringLiteral("<p style=\"color:#fb4934\">未知块类型：%1</p>").arg(esc(type));
+        return QStringLiteral("<p style=\"color:#fb4934\">%1</p>")
+            .arg(esc(QCoreApplication::translate("LangRefDock", "Unknown block type: %1").arg(type)));
     }
 
     QString entryTooltip(const doc::Entry& _e) {
@@ -194,7 +196,7 @@ namespace {
 LangRefDock::LangRefDock(QWidget* parent)
     : QWidget(parent) {
     m_search = new QLineEdit(this);
-    m_search->setPlaceholderText(tr("搜索函数 / 章节…"));
+    m_search->setPlaceholderText(tr("Search functions / chapters..."));
     m_search->setClearButtonEnabled(true);
 
     m_tree = new QTreeWidget(this);
@@ -253,7 +255,7 @@ void LangRefDock::refreshLibraries() {
     if (!m_hints || !m_tree || !m_built) return; // build() rebuilds the root itself
     if (!m_libRoot) {
         m_libRoot = new QTreeWidgetItem(m_tree);
-        m_libRoot->setText(0, tr("库"));
+        m_libRoot->setText(0, tr("Libraries"));
         m_libRoot->setData(0, kKind, KRoot);
     }
     const auto children = m_libRoot->takeChildren();
@@ -349,7 +351,7 @@ void LangRefDock::refreshLibraries() {
     }
     if (files.isEmpty()) {
         auto* empty = new QTreeWidgetItem(m_libRoot);
-        empty->setText(0, tr("（无）"));
+        empty->setText(0, tr("(none)"));
         empty->setFlags(Qt::NoItemFlags);
     }
     m_libRoot->setExpanded(true);
@@ -364,10 +366,11 @@ void LangRefDock::showEvent(QShowEvent* _ev) {
 
 void LangRefDock::build() {
     try {
-        m_blocks = &core::langref();
+        m_blocks = &core::langref(Settings::effectiveLanguage().toUtf8().constData());
     } catch (const std::exception& e) {
-        m_view->setHtml(QStringLiteral("<p style=\"color:#fb4934\">语言参考加载失败：%1</p>")
-                            .arg(esc(QString::fromUtf8(e.what()))));
+        m_view->setHtml(QStringLiteral("<p style=\"color:#fb4934\">%1</p>")
+                            .arg(esc(tr("Failed to load language reference: %1")
+                                         .arg(QString::fromUtf8(e.what())))));
         return;
     }
 
@@ -404,7 +407,7 @@ void LangRefDock::build() {
     m_libRoot = nullptr;
 
     auto* langRoot = new QTreeWidgetItem(m_tree);
-    langRoot->setText(0, tr("语言"));
+    langRoot->setText(0, tr("Language"));
     langRoot->setData(0, kKind, KRoot);
     for (int i = 0; i < m_chapters.size(); ++i) {
         auto* ci = new QTreeWidgetItem(langRoot);
@@ -426,7 +429,7 @@ void LangRefDock::build() {
     }
 
     auto* funcRoot = new QTreeWidgetItem(m_tree);
-    funcRoot->setText(0, tr("函数手册"));
+    funcRoot->setText(0, tr("Function Reference"));
     funcRoot->setData(0, kKind, KRoot);
     buildFunctionTree(funcRoot);
     refreshLibraries();
@@ -458,20 +461,33 @@ void LangRefDock::buildFunctionTree(QTreeWidgetItem* _root) {
         const QString mod = known.contains(prefix) ? prefix : QStringLiteral("global");
         m_modules[mod].append(e);
     }
-    for (auto it = m_modules.begin(); it != m_modules.end(); ++it) {
+    auto addModule = [&](const QString& _mod, const QList<doc::Entry>& _entries,
+                         const QString& _keyPrefix) {
         auto* mi = new QTreeWidgetItem(_root);
-        mi->setText(0, QStringLiteral("%1 (%2)").arg(it.key()).arg(it.value().size()));
+        mi->setText(0, QStringLiteral("%1 (%2)").arg(_mod).arg(_entries.size()));
         mi->setData(0, kKind, KModule);
-        mi->setData(0, kData, it.key());
-        for (const doc::Entry& e : it.value()) {
-            m_funcHtml[e.name] = doc::entryDetailHtml(e);
-            m_funcText[e.name] = doc::entrySearchText(e);
+        mi->setData(0, kData, _mod);
+        for (const doc::Entry& e : _entries) {
+            const QString key = _keyPrefix + e.name;
+            m_funcHtml[key] = doc::entryDetailHtml(e);
+            m_funcText[key] = doc::entrySearchText(e);
             auto* fi = new QTreeWidgetItem(mi);
             fi->setText(0, e.displayName());
             fi->setData(0, kKind, KFunction);
-            fi->setData(0, kData, e.name);
+            fi->setData(0, kData, key);
             fi->setToolTip(0, entryTooltip(e));
         }
+    };
+
+    if (!coreDoc.builtins.isEmpty()) {
+        const QString builtinsMod = QStringLiteral("builtins");
+        m_modules[builtinsMod] = coreDoc.builtins;
+        addModule(builtinsMod, coreDoc.builtins, QStringLiteral("builtin:"));
+    }
+
+    for (auto it = m_modules.begin(); it != m_modules.end(); ++it) {
+        if (it.key() == QLatin1String("builtins")) continue;
+        addModule(it.key(), it.value(), QString());
     }
 }
 
@@ -495,8 +511,8 @@ void LangRefDock::renderLibrary(int _kind, const QString& _path) {
                                                     : HintProvider::Kind::Import,
                               _path);
     if (html.isEmpty())
-        m_view->setHtml(QStringLiteral("<p style=\"color:#fb4934\">无法读取文档：%1</p>")
-                            .arg(esc(_path)));
+        m_view->setHtml(QStringLiteral("<p style=\"color:#fb4934\">%1</p>")
+                            .arg(esc(tr("Failed to read documentation: %1").arg(_path))));
     else
         m_view->setHtml(html);
     m_view->verticalScrollBar()->setValue(0);
@@ -510,7 +526,7 @@ void LangRefDock::renderFunction(const QString& _key) {
 void LangRefDock::renderModule(const QString& _module) {
     const QList<doc::Entry>& list = m_modules.value(_module);
     m_view->setHtml(doc::overviewHtml(
-        _module, QStringLiteral("%1 functions / constants").arg(list.size()), list));
+        _module, tr("%1 functions / constants").arg(list.size()), list));
     m_view->verticalScrollBar()->setValue(0);
 }
 
