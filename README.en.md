@@ -1,60 +1,26 @@
-# AScript — Qt6 Scripting IDE for Machine Vision & Industrial Automation
+# AScript — Extensible Script Runtime & Qt6 IDE on AlxLib
 
 [中文](README.md) | [English](README.en.md)
 
-AScript is a Qt6 scripting IDE and debugger for machine vision and industrial automation, and the dynamic scripting layer for a native C++ host: **C++ provides the high-performance libraries, the script orchestrates and calls them**. The language itself is Turing-complete — loops, recursion with tail-call optimisation, dynamic containers, `eval` code-level reflection — and executes on a bytecode VM; at run time it is bounded by the `engine_config` stack depth (1024 frames by default), fill count and memory limits, which the host may loosen or tighten.
+AScript is the **extended runtime wrapper** and **Qt6 graphical IDE / debugger** built on top of [AlxLib](https://github.com/AlexisVon/AlxLib)'s `alxscpt` script engine. While the underlying engine is a bare microkernel (zero IO, zero extensions at startup), AScript layers a batteries-included core library (`axc-core`), a pluggable native `link` ecosystem, a CLI (`axc-cli`), an out-of-process debugger (`axc-runner`), and a Qt6 IDE (`axc-gui`) on top of it.
 
-The engine is a **microkernel**: the core keeps only the language itself (types and conversions, control flow, `@` reflection, `eval`, `here`, `yield`) and starts with **zero extensions** — an unregistered `$xxx` is a compile error. IO, files, system, regex and threads are all registered by the host; this project ships 15 core extension modules (compiled into `axc-core` and registered there) and 4 optional runtime `link` plugins.
+The core model is **high-performance native libraries in C++, orchestration and parameter tuning in scripts**. The language is Turing-complete — dynamic types, containers, reference parameters `&x`, tail-call optimisation, isolated modules, `@` / `eval` reflection — executing on a bytecode VM bounded by `engine_config` stack depth (1024 frames by default), fill count, and memory limits. CLI flags and diagnostics are English; the GUI and language reference are Chinese.
 
-It comes with a command-line tool, a Qt6 IDE and a separate runner debugging process; the script engine is provided by [AlxLib](https://github.com/AlexisVon/AlxLib)'s `alxscpt`. CLI arguments, help and diagnostics are English; the GUI and the language reference are Chinese.
+## Capability layers
 
-## Typical use
+AScript organises its capabilities in layers that can be enabled or extended on demand:
 
-- **Machine vision** — `links/cv` exposes OpenCV to scripts (`anyptr<cv::Mat>`); the debugger's variable tree previews images and matrices directly.
-- **Industrial automation** — `links/cip` provides EtherNet/IP (CIP) communication.
-- **Host applications** — C++ provides the high-performance functions; the script orchestrates and tunes parameters (`set_extend` / `link`).
-- **Debugging** — a separate `axc-runner` process; line / log / conditional breakpoints, step, snapshots, multi-threaded sessions.
+| Layer | Modules | What it provides |
+| :--- | :--- | :--- |
+| **Engine microkernel** | `alxscpt` (AlxLib) | Bytecode VM, syntax & type system, `&x` reference params, `@`/`eval` reflection, `.axp` bytecode compilation, native `fwrap` / `anyptr` bindings |
+| **Core extensions** | `axc-core` (15 built-ins) | `global` `io` `sys` `math` `vec` `lst` `map` `str` `regx` `bytes` `hash` `kv` `thd` `fs` `evt`, registered as `$`-prefixed functions |
+| **Primary expansion · Industrial & Vision** | `links/cv`, `links/cip` | **`cv`**: statically embeds OpenCV 4.14.0 (147 operators, 11 static sub-areas, `xform`/`Trace` coordinate tracing, live image/matrix previews in debugger)<br>**`cip`**: EtherNet/IP (CIP) industrial PLC communication |
+| **Networking & AI plugins** | `links/net`, `links/ollama` | **`net`**: raw TCP / UDP sockets wired into engine yield points<br>**`ollama`**: local / remote Ollama HTTP API client |
+| **IDE & debugging** | `axc-gui` + `axc-runner` | Qt6 IDE (lexer highlighting, theme presets, embedded link hint completion, image viewer, lightweight terminal); separate runner process (line/log/conditional breakpoints, step, snapshots, multi-thread debugging, handle views) |
 
 ![AScript IDE: paused debugger, variable tree and frame/edge image views](doc/images/ide-debug.png)
 
 ![AScript IDE: root-scope variable tree with image, matrix and trace views](doc/images/ide-debug-root.png)
-
-## Features
-
-- **Dynamic types** — `int` (64-bit), `float` (double), `bool`, `string`, `bytes`, `null`, plus the containers `vec`, `lst`, `map`
-- **C/JS-style syntax** — `var` / `def` / `if` / `else` / `for` / `while` / `switch` / `try` / `catch` / `throw`
-- **Functions** — default arguments, tail-call optimisation (TCO), argument expansion `expr[]`
-- **Modules** — `import "file.axc" as alias`, with data isolated per instance
-- **Native linking** — `link "lib.so" as alias` calls into a C shared library
-- **Reflection** — `@` for name-level indirect access, `eval()` for code-level
-- **Microkernel and two extension channels** — `engine::set_extend()` registers `$` functions (the `fwrap` native call interface); `link` loads plugins at run time over a stable ABI
-- **Threads** — `$thd_create` starts an isolated engine instance, `$kv` is the shared key-value store
-- **Compilation** — source compiles to bytecode (`.axp`), with self-contained `--embed`
-- **Projects** — `.ax` JSON config for multi-file projects
-- **Debugger** — a separate `axc-runner` process; breakpoints (line / log / conditional), pause / step / snapshot, multi-threaded sessions, variable tree and handle views
-
-## Repository layout
-
-```
-AScript/
-├── src/
-│   ├── core/           # axc-core shared library: engine facade + 15 extension modules
-│   │   └── impl/       # global io sys math vec lst map str regx bytes hash kv thd fs evt
-│   ├── cli/            # axc-cli: run / compile / AST / REPL
-│   ├── runner/         # axc-runner: one process per session, no Qt
-│   ├── proto/          # the varmap protocol between GUI and runner
-│   └── gui/            # axc-gui: the Qt6 Widgets IDE
-├── links/              # optional link modules: cip / cv / net / ollama
-├── lib/alxlib/         # vendored AlxLib headers and docs (binaries come from a release)
-├── lib/opencv/         # build declaration for the optional static OpenCV
-├── res/core/           # JSON / Markdown docs embedded at build time
-├── res/gui/            # Qt resources: theme, icons, font
-├── test/               # script and process tests, by category
-├── tools/gen_res.py    # resource compiler
-├── doc/                # developer docs (Chinese) and IDE screenshots
-├── msvc/               # Windows project files
-└── CMakeLists.txt
-```
 
 ## Architecture
 
@@ -63,21 +29,34 @@ graph TB
     CLI["axc-cli"]
     GUI["axc-gui (Qt6)"]
     RUNNER["axc-runner"]
-    CORE["axc-core"]
+    CORE["axc-core (15 built-ins)"]
     ENGINE["AlxLib alxscpt"]
-    LINKS["links/*.so"]
+    LINKS["links/*.so (cv / cip / net / ollama)"]
     CLI --> CORE --> ENGINE
     GUI -->|varmap protocol| RUNNER --> CORE
-    ENGINE -. loads at run time .-> LINKS
+    ENGINE -. runtime link load .-> LINKS
 ```
 
-- `axc-cli` runs in-process: run, compile, AST dump and REPL.
-- `axc-gui` never holds an engine; it starts `axc-runner` and drives execution and debugging over the `src/proto` varmap protocol.
-- `links/` are optional runtime plugins, loaded by the script with `link "..." as ns;`. On Windows they sit flat in `bin\` (see below).
+- **`axc-core`**: shared facade that creates an `alxscpt` engine and registers the 15 built-in `$` extension modules.
+- **`axc-cli`**: runs in-process for execution, `.axp` compilation, formatting, AST dumps, interactive REPL, and embedded doc queries.
+- **`axc-gui` / `axc-runner`**: the GUI never holds an engine directly; it spawns a Qt-free `axc-runner` per session and drives execution, breakpoints, and variable/handle views over the `src/proto` varmap protocol.
+- **`links/`**: optional runtime native plugins carrying SHA-256 verified hint metadata, loaded via `link "..." as ns;`. Placed in `bin/links/` on Linux and flat in `bin\` on Windows.
+
+## Features
+
+- **Dynamic types & containers** — `int` (64-bit), `float` (double), `bool`, `string`, `bytes`, `null`, plus `vec`, `lst`, `map`
+- **C/JS-style syntax** — `var` / `def` / `if` / `else` / `for` / `while` / `switch` / `try` / `catch` / `throw`
+- **Functions** — default arguments, reference parameters `&x`, tail-call optimisation (TCO), argument spreading `expr[]`
+- **Modules & native linking** — `import "file.axc" as alias` (isolated per instance); `link "lib.so" as alias` (runtime native libraries)
+- **Reflection** — `@` for name-level indirection, `eval()` for code-level reflection
+- **Two extension channels** — compile-time `engine::set_extend()` for `$` functions; runtime `link` plugins over the same stable `fwrap` ABI
+- **Threads** — `$thd_create` launches an isolated engine instance; `$kv` provides shared cross-thread key-value storage
+- **Compilation & projects** — compile to `.axp` bytecode (with `--embed` self-contained inlining); `.ax` JSON multi-file projects
+- **IDE & debugger** — lexer highlighting, theme presets, prototype-aware completion, built-in terminal & image viewer; out-of-process debugger with handle views
 
 ## Embedding and extensions
 
-The host holds a single object, `engine`: `exec()` runs source or an `.axp`, `compile()` produces a product (version-gated, distributable without the source), `reset()` reclaims what one run left behind.
+The host holds a single `engine` object: `exec()` runs source or `.axp`, `compile()` emits version-gated bytecode distributable without source, and `reset()` reclaims state from a previous run.
 
 ```cpp
 #include "ascript.h"
@@ -99,32 +78,58 @@ delete eng;                                      // not a singleton: the caller 
 `fwrap` is bidirectional:
 
 | Direction | Interface |
-|-----------|-----------|
-| script → C++ | `f.size()` / `f[i]` for the arguments; a bare variable name arrives as an alias of the script's variable, so writes are visible to the script |
-| C++ → script | `freturn(v)` sets the result; `iload("a.b")` yields a slot address to write; `call(fn, args)` calls back into the script; `raise(info)` throws a script exception |
-| C++ objects | `bind(rid, name, desc, view)` hands a C++ object to the script as an `anyptr` handle — the layout stays invisible, and the debugger renders it through `desc` / `view` |
+| :--- | :--- |
+| script → C++ | `f.size()` / `f[i]` for arguments; a bare variable name arrives as an alias of the script variable, so writes are visible to the script |
+| C++ → script | `freturn(v)` sets the return value; `iload("a.b")` obtains a writable slot address; `call(fn, args)` invokes a script function; `raise(info)` throws a script exception |
+| C++ objects | `bind(rid, name, desc, view)` exposes a C++ object as an opaque `anyptr` handle rendered by the debugger via `desc` / `view` |
 
-`anyptr` comes in two holding modes, covering both lifetime demands: `anyptr_ex<T>::make()` is an **entity** (every copy on the script side clones a fresh object, so writes stay isolated), `make_ref()` is a **reference** (copies share one object, reference-counted, deleted by the last holder). A type needs one template registration (delete, clone and type id are generated), no IDL or code generation — so any C++ class can be attached as is.
+`anyptr` supports two ownership modes: `anyptr_ex<T>::make()` for **value entities** (cloned on script copy, naturally isolated) and `make_ref()` for **shared references** (reference-counted, destroyed by the last holder). Any C++ type attaches via a single template registration — no IDL or code generator required.
 
-Runtime plugins (`link`) use the same call interface; only the loading time differs:
+Runtime plugins (`link`) use the exact same call interface; only the load time differs:
 
 ```js
-link "net.so" as net;                                  // the engine dlopen()s it: alexis_script_load/create/release/unload
+link "net" as net;                               // engine dlopen(): alexis_script_load/create/release/unload
 var s = net.open("tcp_client", "127.0.0.1:39731");
 ```
 
-An engine is single-threaded and not reentrant: one instance runs on one thread at a time, and `$thd_create` starts a separate engine instance.
+An engine instance is single-threaded and non-reentrant; `$thd_create` spawns a separate engine instance per thread.
+
+## Repository layout
+
+```
+AScript/
+├── src/
+│   ├── core/           # axc-core shared library: engine facade + 15 built-ins + link metadata reader
+│   │   └── impl/       # global io sys math vec lst map str regx bytes hash kv thd fs evt
+│   ├── cli/            # axc-cli: run / compile / format / AST / REPL
+│   ├── runner/         # axc-runner: one process per session, no Qt
+│   ├── proto/          # varmap protocol between GUI and runner
+│   └── gui/            # axc-gui: Qt6 Widgets IDE
+├── links/              # optional runtime plugins: cv / cip / net / ollama
+├── lib/alxlib/         # vendored AlxLib headers and docs (binaries come from a release)
+├── lib/opencv/         # build notes for optional static OpenCV 4.14.0
+├── res/core/           # JSON / Markdown docs embedded at build time
+├── res/gui/            # Qt resources: theme, icons, font
+├── test/               # CLI / runner / GUI / link test suites
+├── tools/              # gen_res.py, md2js.py, pack_meta.py
+├── doc/                # developer docs and IDE screenshots
+├── msvc/               # Windows Visual Studio projects
+└── CMakeLists.txt
+```
 
 ## Quickstart
 
-### Download
+### Download prebuilt packages (Linux x64)
 
-Linux x86-64 CLI package (a single executable plus the licences and third-party notices):
+Download from [Releases](https://github.com/AlexisVon/AScript/releases) and verify with the accompanying `.sha256`:
+
+- **Dynamic full bundle** (`ascript-1.2.0-linux-x64.tar.gz`): includes `axc-gui`, `axc-cli`, `axc-runner`, `libaxc-core.so.2`, `alxlib/`, and all 4 `links/` (`cv`/`cip`/`net`/`ollama`). Requires `glibc >= 2.38`; running `axc-gui` requires system Qt 6 (`>= 6.4`, Core / Widgets / Svg).
+- **Static standalone CLI** (`ascript-1.2.0-cli-static-linux-x64.tar.gz`): single-binary `axc-cli` with no AlxLib or Qt dependencies (`glibc >= 2.38`).
 
 ```bash
-# Download from github.com/AlexisVon/AScript/releases and verify against the .sha256 beside it
-tar -xzf ascript-1.0.0-linux-x64.tar.gz && cd ascript-1.0.0-linux-x64
+tar -xzf ascript-1.2.0-linux-x64.tar.gz && cd ascript-1.2.0-linux-x64
 ./axc-cli -e '$io_print("Hello, %1!\n", "world");'
+./axc-gui
 ```
 
 ### Build from source
@@ -132,19 +137,19 @@ tar -xzf ascript-1.0.0-linux-x64.tar.gz && cd ascript-1.0.0-linux-x64
 Dependencies:
 
 | Dependency | Version |
-|------------|---------|
-| C++ compiler | GCC/Clang (C++17) |
+| :--- | :--- |
+| C++ compiler | GCC / Clang (C++17) |
 | CMake | ≥ 3.19 |
-| Qt 6 | ≥ 6.5 (Core, Widgets, Svg; GUI only; verified on Windows with the 6.8.3 MSVC 2022 package) |
-| Python 3 | resource compilation |
-| OpenCV | 4.14 (optional, `cv` link only) |
+| Qt 6 | ≥ 6.4 (Core, Widgets, Svg; GUI only; verified on Windows with Qt 6.8.3 MSVC 2022) |
+| Python 3 | resource and link metadata compilation |
+| OpenCV | 4.14.0 (optional, `links/cv` only) |
 
-AScript links against AlxLib's shared libraries. Download the Linux package of [AlxLib v2.1.3](https://github.com/AlexisVon/AlxLib/releases/tag/v2.1.3), verify it, and unpack it into `lib/alxlib/`:
+AScript links against AlxLib shared libraries. Download the Linux package of [AlxLib v2.2.0](https://github.com/AlexisVon/AlxLib/releases/tag/v2.2.0), verify it, and unpack it into `lib/alxlib/`:
 
 ```bash
-# From the repository root; put the AlxLib package and its .sha256 in the current directory
-sha256sum -c AlxLib-2.1.3-linux-x64-g724a5e0.tar.gz.sha256
-tar -xzf AlxLib-2.1.3-linux-x64-g724a5e0.tar.gz -C lib/alxlib --strip-components=1
+# From the repository root; place the AlxLib archive and .sha256 here
+sha256sum -c AlxLib-2.2.0-linux-x64-gfa9c1f4.tar.gz.sha256
+tar -xzf AlxLib-2.2.0-linux-x64-gfa9c1f4.tar.gz -C lib/alxlib --strip-components=1
 mkdir -p bin/alxlib && cp -a lib/alxlib/bin/. bin/alxlib/
 
 cmake -B build -DASCRIPT_OPT_LEVEL=2
@@ -154,196 +159,175 @@ cmake --build build -j7
 ./bin/axc-cli -e '$io_print("ok\n");'
 ```
 
-Output goes to `bin/`: `axc-cli`, `axc-gui`, `axc-runner`, `libaxc-core.so`, `bin/alxlib/*.so`; with `-DBUILD_LINKS=ON` it also produces `bin/links/*.so`.
-
-Without Qt, use `-DBUILD_GUI=OFF` to build only the CLI and the runner.
+Outputs land in `bin/`: `axc-cli`, `axc-gui`, `axc-runner`, `libaxc-core.so`, `bin/alxlib/*.so`; add `-DBUILD_LINKS=ON` to build `bin/links/*.so`. Without Qt, pass `-DBUILD_GUI=OFF` to build only CLI and runner.
 
 ### Windows / MSVC
 
-The Windows build uses `msvc/AScript.slnx` (Visual Studio 2022, x64):
+Use `msvc/AScript.slnx` (Visual Studio 2022, x64):
 
 - Install Qt VS Tools and Qt 6.8.3 MSVC 2022 64-bit (`AxcGui` needs `core;gui;widgets;svg`).
-- Put the AlxLib Windows package into `lib/alxlib/` (`lib/*.lib` to link, `bin/*.dll` at run time).
-- `msvc/` covers `axc-cli`, `axc-core`, `axc-gui`, `axc-runner` and the four link projects `cip`, `cv`, `net`, `ollama`; `cv` uses the Windows static OpenCV tree at `lib/opencv/win-x64/` (see `lib/opencv/README.md`).
-- On Windows the link modules are output to `bin\` (`Cip.dll` / `Cv.dll` / `Net.dll` / `Ollama.dll`), with their json docs beside them.
-
-Windows keeps AlxLib's flat layout (every DLL in `bin\`), sidestepping the platform's multi-directory DLL search; Linux keeps `bin/links/`.
+- Unpack the AlxLib Windows release into `lib/alxlib/` (`lib/*.lib` for linking, `bin/*.dll` copied into `bin\` at runtime).
+- `msvc/` includes `AxcCli`, `AxcCore`, `AxcGui`, `AxcRunner`, and the four link projects `Cip`, `Cv`, `Net`, `Ollama`; `Cv` links the static OpenCV tree at `lib/opencv/win-x64/` (see [`lib/opencv/README.md`](lib/opencv/README.md)).
+- Windows uses a flat layout: every DLL and link module (`Cip.dll` / `Cv.dll` / `Net.dll` / `Ollama.dll`) outputs to `bin\`.
 
 ### CMake options
 
 | Option | Default | Meaning |
-|--------|---------|---------|
+| :--- | :--- | :--- |
 | `BUILD_CLI` | `ON` | build `axc-cli` |
 | `BUILD_GUI` | `ON` | build the Qt6 GUI |
 | `BUILD_RUNNER` | `ON` | build `axc-runner` |
-| `BUILD_LINKS` | `OFF` | build `links/*.so` (`cv` needs OpenCV) |
-| `BUILD_REPLAY` | `OFF` | build the `axc-replay` protocol test driver |
-| `BUILD_GUI_TESTS` | `OFF` | build the Qt session-layer tests |
-| `CLI_STATIC` | `OFF` | link the CLI against the core sources (needs the AlxLib static package; used for the release package) |
+| `BUILD_LINKS` | `OFF` | build `links/*.so` (`cv` requires static OpenCV 4.14.0) |
+| `BUILD_REPLAY` | `OFF` | build `axc-replay` protocol test driver |
+| `BUILD_GUI_TESTS` | `OFF` | build Qt session and hint tests |
+| `CLI_STATIC` | `OFF` | link CLI statically against core and AlxLib (standalone CLI release) |
 | `ASCRIPT_OPT_LEVEL` | `2` | optimisation level (0/1/2/3) |
-| `ASCRIPT_SPLIT_DEBUG` | `OFF` | split debug info into `.debug` |
+| `ASCRIPT_SPLIT_DEBUG` | `OFF` | split debug info into `.debug` files |
 
-### Running
+### Running & CLI options
 
-Source-build artifacts carry a `$ORIGIN` rpath (`bin/` and `bin/alxlib/`), so running them in place in the repository needs no `LD_LIBRARY_PATH`; you only need one when you split `bin/` apart or copy it elsewhere:
-
-```bash
-export LD_LIBRARY_PATH=bin:bin/alxlib
-```
-
-CLI options:
+Artifacts embed a clean `$ORIGIN` / `$ORIGIN/alxlib` `RUNPATH`, so running directly requires no `LD_LIBRARY_PATH`.
 
 | Option | Meaning |
-|--------|---------|
-| `<file.axc>` / `<proj.ax>` | run a script or a project (default mode) |
-| `-c` | compile to `.axp` (default `<file>.axp` or the `.ax` out dir) |
+| :--- | :--- |
+| `<file.axc>` / `<proj.ax>` | run a script or project (default mode) |
+| `-c` | compile to `.axp` (default `<file>.axp` or `.ax` `out` dir) |
 | `-o <path>` | compile output path (with `-c`) |
-| `--embed` | self-contained compile: inline every import (with `-c`) |
-| `-x` | execute source or an `.axp` |
+| `--embed` | self-contained compile: inline all imports (with `-c`) |
+| `-x` | execute source or `.axp` |
 | `-j` | print the AST |
 | `-f` / `--fmt` | format source |
 | `-e <code>` | execute inline code (also with `-c` / `-j`) |
 | `-i` | interactive REPL |
-| `-p <dir>` | append an import search path (repeatable) |
+| `-p <dir>` | append a search path (repeatable) |
 | `--ret` | print the script's return value |
-| `-v` | version (`axc-1.0.0`) |
-| `--doc [regex]` | print the extension manual (regex filters function names) |
+| `-v` | print engine compatibility version (`axc-1.0.0`) |
+| `--doc [regex]` | print the extension manual (regex filter) |
 | `--toc [regex]` | list extension function names only |
-| `--lang [regex]` | print the embedded language reference (regex filters chapters) |
+| `--lang [regex]` | print the embedded language reference (regex chapter filter) |
 | `--overflow-check` | enable integer overflow checks |
 | `--max-stack N` | maximum stack depth (0 = unlimited) |
 | `--max-vecfill N` | fill limit per statement |
-| `--debug` / `--no-debug` | record / skip statement positions (affects trace line numbers) |
+| `--debug` / `--no-debug` | record / omit source positions (affects trace line numbers) |
 | `--hook` / `--no-hook` | enable / disable trap breakpoint printing |
 
 ```bash
 ./bin/axc-cli script.axc                       # run
 ./bin/axc-cli -c script.axc                    # compile to .axp
 ./bin/axc-cli -x script.axp                    # execute bytecode
-./bin/axc-cli -j script.axc                    # print the AST
-./bin/axc-cli -e 'return 1 + 2;' --ret         # print the script's return value
+./bin/axc-cli -j script.axc                    # print AST
+./bin/axc-cli -e 'return 1 + 2;' --ret         # print return value
 ./bin/axc-cli -i                               # REPL
 ./bin/axc-cli --doc str_                       # extension manual
 ./bin/axc-cli --lang                           # language reference
+./bin/axc-gui [script.axc | myproject.ax]      # launch Qt6 IDE
 ```
 
-Project file `myproject.ax`:
+Project file `myproject.ax` (relative paths resolve against the `.ax` directory):
 
 ```json
 { "name": "myproject", "main": "main.axc", "path": ["lib"] }
 ```
 
-Relative paths resolve against the directory of the `.ax`:
-
 | Key | Meaning |
-|-----|---------|
-| `main` | required, the entry script |
-| `name` | display name, defaults to the `.ax` file name |
-| `out` | compile output dir (empty = ask each time) |
+| :--- | :--- |
+| `main` | required entry script |
+| `name` | display name (defaults to `.ax` filename) |
+| `out` | compile output dir (empty = prompt each time) |
 | `path` | `import` / `link` search paths |
 | `docpath` | hint-only dirs for IDE completion |
 | `hint` | hint JSON file |
-| `engine` | engine settings object (CLI flags override it) |
-| `hook` / `hook_freq` | debug hook switch and frequency |
-
-```bash
-./bin/axc-cli myproject.ax
-```
-
-GUI:
-
-```bash
-./bin/axc-gui
-./bin/axc-gui script.axc
-./bin/axc-gui myproject.ax
-```
+| `engine` | engine settings object (overridden by CLI flags) |
+| `hook` / `hook_freq` | debug hook toggle and frequency |
 
 ![AScript IDE: editor, debug panels, output and performance](doc/images/ide.png)
 
-### Language example
+### Language tour
 
 ```js
-$io_print("What is your name? ");
-var name = $io_input();
-$io_print("Hello, %1!\n", name);
-
 def greet(name = "World") {
     return "Hello, " + name + "!";
 }
 
+// Reference parameter: mutates the caller's variable in place
+def inc(&x) { x = x + 1; }
+var n = 41;
+inc(n);
+$io_print("%1, n = %2\n", greet("AScript"), n);
+
+// Containers & iteration
 var fruits = vec["apple", "banana", "cherry"];
 for (var f : fruits) {
     $io_print("%1\n", f);
 }
 
-$io_print("sqrt(144) = %1\n", $math_sqrt(144));
-
+// Threads & exceptions
 var tid = $thd_create("$io_print(\"Hello from thread!\\n\");");
 $thd_join(tid);
 
 try {
-    var x = int("not_a_number");   // int() is a built-in conversion; non-numeric throws
+    var x = int("not_a_number");   // throws on non-numeric input
 } catch (e) {
     $io_print("Error: %1\n", e);
 }
 ```
 
-A few of the less common constructs:
+Less common constructs:
 
 ```js
-// $ prefix: host-registered extension functions, kept out of the script's own namespace
+// $ prefix: host-registered extensions, isolated from script identifiers
 $io_print("sqrt(144) = %1\n", $math_sqrt(144));
 
-// expr[] spreads a container into arguments; allowed only in the last position
+// expr[]: spread a container into arguments (last argument position only)
 def add3(a, b, c) { return a + b + c; }
-$io_print("%1\n", add3([1, 2, 3][]));            // vec spreads in order
+$io_print("%1\n", add3([1, 2, 3][]));                     // vec spreads positionally
 $io_print("%1\n", add3(map{"c": 3, "a": 1, "b": 2}[]));   // map matches by parameter name
 
-// @ reflection: a function name is just a string, so call it by name
+// @ reflection: invoke a function by its string name
 def add(a, b) { return a + b; }
 def mul(a, b) { return a * b; }
-var ops = map{"+": "add", "*": "mul"};
-var op = ops["*"];
-$io_print("%1\n", @op(3, 4));                    // 12
+var op = map{"+": "add", "*": "mul"}["*"];
+$io_print("%1\n", @op(3, 4));                             // 12
 ```
 
 ### Tests
 
 ```bash
-bash test/cli/test.sh          # CLI / language / containers / threads (builds its own test modules)
-bash test/runner/run.sh        # needs cmake -B build -DBUILD_REPLAY=ON && cmake --build build -j7
-bash test/gui/run.sh           # needs cmake -B build -DBUILD_GUI_TESTS=ON && cmake --build build -j7
-bash test/cli/libpaths/run.sh  # {script} and an axp's search_paths
+bash test/cli/test.sh          # CLI / language / containers / threads
+bash test/runner/run.sh        # requires -DBUILD_REPLAY=ON
+bash test/gui/run.sh           # requires -DBUILD_GUI_TESTS=ON
+bash test/cli/libpaths/run.sh  # {script} and axp search_paths
 bash test/cli/cip/run.sh       # EtherNet/IP, no hardware needed
 bash test/cli/net/run.sh       # raw TCP/UDP, no hardware needed
-bash test/cli/cv/run.sh        # needs -DBUILD_LINKS=ON and OpenCV
+bash test/cli/cv/run.sh        # requires -DBUILD_LINKS=ON and OpenCV
 ```
 
 ### Documentation
 
-- Language reference: [`res/core/lang.md`](res/core/lang.md) (Chinese, embedded at build time; `./bin/axc-cli --lang` prints it, `--lang <regex>` filters chapters)
-- Extension manual: `./bin/axc-cli --doc [regex]`; `--toc` lists names only
-- Library paths and axp search paths: [`doc/library-paths.md`](doc/library-paths.md)
+- Language reference: [`res/core/lang.md`](res/core/lang.md) (Chinese, embedded at build time; `./bin/axc-cli --lang [regex]`)
+- Extension manual: `./bin/axc-cli --doc [regex]` (`--toc` lists names only)
+- Library paths and `.axp` search paths: [`doc/library-paths.md`](doc/library-paths.md)
 - Debugger handle-view protocol: [`doc/view-protocol.md`](doc/view-protocol.md)
+- Completion hint contract: [`doc/hint-contract.md`](doc/hint-contract.md)
 
 ### Security boundary
 
-AScript is a development tool, not a sandbox. A script can reach the host machine, the filesystem and the network through `$sys_exec`, `$fs_*` and `link` modules. To confine untrusted code, use [AlxRun](https://github.com/AlexisVon/AlxRun).
+AScript is a development and orchestration tool, **not a sandbox**. Scripts can reach the host, filesystem, and network via `$sys_exec`, `$fs_*`, and `link` plugins. To run untrusted scripts inside a confined sandbox, use [AlxRun](https://github.com/AlexisVon/AlxRun).
 
 ## The stack
 
 Four repositories, one engine:
 
 | Repository | Role |
-|---|---|
-| **[AlxLib](https://github.com/AlexisVon/AlxLib)** | Foundation library — base types, crypto, compression, networking, SQLite; the upstream source everything else is built from. |
-| **[AlxScpt](https://github.com/AlexisVon/AlxScpt)** | Standalone zero-external-dependency C++11+ engine extracted from AlxLib: one `ascript.h`, embedded LZ4, `.axp` bytecode with AES-256-GCM. |
-| **[AlxRun](https://github.com/AlexisVon/AlxRun)** | Compile-time closed MCP sandbox for AI agents, built on AlxScpt — no shell, no network, no subprocesses. |
-| **[AScript](https://github.com/AlexisVon/AScript)** | Qt6 IDE and debugger for the same language — machine vision (OpenCV) and industrial PLC (CIP/EtherNet-IP). |
+| :--- | :--- |
+| **[AlxLib](https://github.com/AlexisVon/AlxLib)** | Foundation library — base types, crypto, compression, networking, SQLite, and the upstream `alxscpt` engine |
+| **[AlxScpt](https://github.com/AlexisVon/AlxScpt)** | Standalone zero-external-dependency C++11+ engine extracted from AlxLib: single `ascript.h`, embedded LZ4, `.axp` + AES-256-GCM |
+| **[AlxRun](https://github.com/AlexisVon/AlxRun)** | Compile-time closed MCP sandbox built on AlxScpt — no shell, no network, no subprocesses |
+| **[AScript](https://github.com/AlexisVon/AScript)** | Extended runtime wrapper and Qt6 IDE / debugger for AlxLib `alxscpt` — 15 built-in extensions, industrial vision & PLC (`cv`/`cip`) as primary expansion, plus networking & AI (`net`/`ollama`) plugins |
 
 ## License
 
 MIT License. Copyright (c) 2026 AlexisVon.
 
-Third-party components and full licence texts are in [THIRD-PARTY.md](THIRD-PARTY.md) and [`licenses/`](licenses/); AlxLib keeps its own list in `lib/alxlib/THIRD-PARTY.md`.
+Third-party components and full licence texts are in [THIRD-PARTY.md](THIRD-PARTY.md) and [`licenses/`](licenses/); AlxLib maintains its own list in `lib/alxlib/THIRD-PARTY.md`.
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and sign the DCO before contributing.
