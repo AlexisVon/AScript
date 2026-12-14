@@ -20,8 +20,11 @@
     <ClCompile Include="..\..\src\gui\WelcomePage.cpp" />
     <ClCompile Include="..\..\src\gui\ScriptEditor.cpp" />
     <ClCompile Include="..\..\src\gui\EditorArea.cpp" />
+    <ClCompile Include="..\..\src\gui\EditorTheme.cpp" />
     <ClCompile Include="..\..\src\gui\AsHighlighter.cpp" />
     <ClCompile Include="..\..\src\gui\CompletionPopup.cpp" />
+    <ClCompile Include="..\..\src\gui\DocModel.cpp" />
+    <ClCompile Include="..\..\src\gui\HintLexer.cpp" />
     <ClCompile Include="..\..\src\gui\HintProvider.cpp" />
     <ClCompile Include="..\..\src\gui\FileTreeDock.cpp" />
     <ClCompile Include="..\..\src\gui\SearchPanel.cpp" />
@@ -44,6 +47,7 @@
     <ClCompile Include="..\..\src\gui\QScriptSetting.cpp" />
     <ClCompile Include="..\..\src\gui\QScriptProject.cpp" />
     <ClCompile Include="..\..\src\gui\Settings.cpp" />
+    <ClCompile Include="$(IntDir)i18n\qrc_ascript_i18n.cpp" />
   </ItemGroup>
   <ItemGroup>
     <QtUic Include="..\..\src\gui\QScriptMain.ui" />
@@ -86,7 +90,12 @@
     <ClInclude Include="..\..\src\gui\Icons.h" />
     <ClInclude Include="..\..\src\gui\ImageCanvas.h" />
     <ClInclude Include="..\..\src\gui\BreakpointStore.h" />
+    <ClInclude Include="..\..\src\gui\CompletionItem.h" />
+    <ClInclude Include="..\..\src\gui\DocModel.h" />
+    <ClInclude Include="..\..\src\gui\EditorTheme.h" />
+    <ClInclude Include="..\..\src\gui\HintLexer.h" />
     <ClInclude Include="..\..\src\gui\HintProvider.h" />
+    <ClInclude Include="..\..\src\gui\QtCompat.h" />
     <ClInclude Include="..\..\src\proto\message.h" />
     <ClInclude Include="..\..\src\gui\Settings.h" />
     <ClInclude Include="resource.h" />
@@ -216,5 +225,15 @@
   <ImportGroup Condition="Exists('$(QtMsBuild)\qt.targets')">
     <Import Project="$(QtMsBuild)\qt.targets" />
   </ImportGroup>
+  <Target Name="BuildGuiTranslations" BeforeTargets="ClCompile" DependsOnTargets="QtVars"
+          Inputs="..\..\res\gui\i18n\ascript_zh_CN.ts"
+          Outputs="$(IntDir)i18n\qrc_ascript_i18n.cpp">
+    <MakeDir Directories="$(IntDir)i18n" />
+    <Exec Command="&quot;$(QtToolsPath)\lrelease.exe&quot; -silent &quot;$(ProjectDir)..\..\res\gui\i18n\ascript_zh_CN.ts&quot; -qm &quot;$(IntDir)i18n\ascript_zh_CN.qm&quot;" />
+    <WriteLinesToFile File="$(IntDir)i18n\i18n.qrc"
+                      Lines="&lt;RCC&gt;&lt;qresource prefix=&quot;/i18n&quot;&gt;&lt;file&gt;ascript_zh_CN.qm&lt;/file&gt;&lt;/qresource&gt;&lt;/RCC&gt;"
+                      Overwrite="true" Encoding="UTF-8" />
+    <Exec Command="&quot;$(QtToolsPath)\rcc.exe&quot; --name ascript_i18n &quot;$(IntDir)i18n\i18n.qrc&quot; -o &quot;$(IntDir)i18n\qrc_ascript_i18n.cpp&quot;" />
+  </Target>
   <ImportGroup Label="ExtensionTargets" />
 </Project>

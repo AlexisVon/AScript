@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QIcon>
 #include <QLibraryInfo>
 #include <QTranslator>
 
@@ -29,6 +30,7 @@ namespace gui {
 
         // -ui is argv[1] here; a following non-option arg opens in the editor
         QApplication a(_argc, _argv);
+        a.setWindowIcon(QIcon(QStringLiteral(":/ui/icons/axc-gui.png")));
 
         QTranslator qtTranslator;
         QTranslator appTranslator;

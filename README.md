@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="doc/images/logo.png" alt="AScript Logo" width="144" />
+</p>
+
 # AScript — Extensible Script Runtime & Qt6 IDE on AlxLib
 
 [English](README.md) | [简体中文](README.zh.md)

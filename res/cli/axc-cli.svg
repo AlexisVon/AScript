@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-100 -100 200 200">
+  <!-- AScript CLI Icon (axc-cli): Prism Chevron 'A>' -->
+  <defs>
+    <radialGradient id="bg-obsidian" cx="50%" cy="44%" r="68%">
+      <stop offset="0%" stop-color="#171C2B" />
+      <stop offset="62%" stop-color="#0B0E16" />
+      <stop offset="100%" stop-color="#050609" />
+    </radialGradient>
+    <linearGradient id="sigil-grad" gradientUnits="userSpaceOnUse" x1="-45" y1="-85" x2="45" y2="85">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="52%" stop-color="#C8E6FF" />
+      <stop offset="100%" stop-color="#9D8CFF" />
+    </linearGradient>
+    <linearGradient id="core-grad" gradientUnits="userSpaceOnUse" x1="-25" y1="-40" x2="25" y2="55">
+      <stop offset="0%" stop-color="#70E1F5" />
+      <stop offset="55%" stop-color="#8EC5FF" />
+      <stop offset="100%" stop-color="#B084FF" />
+    </linearGradient>
+    <linearGradient id="core-grad-vivid" gradientUnits="userSpaceOnUse" x1="-30" y1="-35" x2="30" y2="45">
+      <stop offset="0%" stop-color="#6BF0FF" />
+      <stop offset="50%" stop-color="#70C8FF" />
+      <stop offset="100%" stop-color="#B380FF" />
+    </linearGradient>
+    <linearGradient id="frame-grad" gradientUnits="userSpaceOnUse" x1="0" y1="-92" x2="0" y2="92">
+      <stop offset="0%" stop-color="#E2F1FF" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#9D8CFF" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#70E1F5" stop-opacity="0.65" />
+    </linearGradient>
+    <linearGradient id="badge-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C8E6FF" stop-opacity="0.38" />
+      <stop offset="50%" stop-color="#9D8CFF" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#70E1F5" stop-opacity="0.42" />
+    </linearGradient>
+    <filter id="aurora-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="strong-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+  <defs>
+    <linearGradient id="tile-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#181E2E" />
+      <stop offset="55%" stop-color="#0C0F18" />
+      <stop offset="100%" stop-color="#06080D" />
+    </linearGradient>
+    <linearGradient id="tile-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C8E6FF" stop-opacity="0.48" />
+      <stop offset="50%" stop-color="#9D8CFF" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#70E1F5" stop-opacity="0.50" />
+    </linearGradient>
+    <linearGradient id="prism-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#70E1F5" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#9D8CFF" stop-opacity="0.02" />
+    </linearGradient>
+  </defs>
+  <rect x="-88.0000" y="-88.0000" width="176.0000" height="176.0000" rx="24.0000" fill="url(#tile-bg)" stroke="url(#tile-rim)" stroke-width="1.4" />
+  <g fill="none" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="10">
+    <path d="M 0.0000,-68.0000 L 37.5278,-3.0000 L 0.0000,62.0000 L -37.5278,-3.0000 Z" stroke="url(#frame-grad)" stroke-opacity="0.30" stroke-width="0.9" />
+    <path d="M -48.4974,39.0000 L 0.0000,-45.0000 L 48.4974,39.0000 Z" fill="url(#prism-fill)" stroke="none" />
+    <g stroke="url(#sigil-grad)" stroke-width="5.5000" filter="url(#aurora-glow)">
+      <path d="M -48.4974,39.0000 L 0.0000,-45.0000 L 25.6921,-0.5000" />
+      <path d="M 37.8164,20.5000 L 48.4974,39.0000" />
+    </g>
+    <path d="M -10.9497,-3.2500 L 12.0000,10.0000 L -10.9497,23.2500" stroke="url(#core-grad-vivid)" stroke-width="5.7200" stroke-linejoin="round" filter="url(#strong-glow)" />
+    <path d="M -10.9497,-3.2500 L 12.0000,10.0000 L -10.9497,23.2500" stroke="#EEFCFF" stroke-opacity="0.62" stroke-width="1.5400" stroke-linejoin="round" />
+    <circle cx="31.7543" cy="10.0000" r="3.8" fill="#70E1F5" filter="url(#aurora-glow)" />
+    <circle cx="31.7543" cy="10.0000" r="1.7" fill="#FFFFFF" />
+  </g>
+</svg>

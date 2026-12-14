@@ -10,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QPixmap>
 #include <QPushButton>
 #include <QShowEvent>
 #include <QToolButton>
@@ -20,6 +21,11 @@ WelcomePage::WelcomePage(QWidget* parent)
     auto* inner = new QWidget(this);
     inner->setMaximumWidth(560);
 
+    auto* logo = new QLabel(inner);
+    logo->setPixmap(QPixmap(QStringLiteral(":/ui/icons/axc-gui.png"))
+                        .scaled(52, 52, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    logo->setFixedSize(52, 52);
+
     auto* title = new QLabel(QStringLiteral("AScript"), inner);
     QFont titleFont = title->font();
     titleFont.setPointSize(28);
@@ -28,6 +34,19 @@ WelcomePage::WelcomePage(QWidget* parent)
     title->setProperty("role", QStringLiteral("title"));
     auto* subtitle = new QLabel(tr("Script Editor / Debugger"), inner);
     subtitle->setProperty("role", QStringLiteral("muted"));
+
+    auto* titleText = new QVBoxLayout;
+    titleText->setContentsMargins(0, 0, 0, 0);
+    titleText->setSpacing(2);
+    titleText->addWidget(title);
+    titleText->addWidget(subtitle);
+
+    auto* headerRow = new QHBoxLayout;
+    headerRow->setContentsMargins(0, 0, 0, 0);
+    headerRow->setSpacing(14);
+    headerRow->addWidget(logo, 0, Qt::AlignVCenter);
+    headerRow->addLayout(titleText);
+    headerRow->addStretch();
 
     auto makeButton = [this, inner](const QString& _text, const QString& _icon) {
         auto* b = new QPushButton(gui::icons::load(_icon), _text, inner);
@@ -70,8 +89,7 @@ WelcomePage::WelcomePage(QWidget* parent)
     auto* innerLay = new QVBoxLayout(inner);
     innerLay->setContentsMargins(0, 0, 0, 0);
     innerLay->setSpacing(8);
-    innerLay->addWidget(title);
-    innerLay->addWidget(subtitle);
+    innerLay->addLayout(headerRow);
     innerLay->addSpacing(16);
     innerLay->addLayout(buttonRow);
     innerLay->addSpacing(20);

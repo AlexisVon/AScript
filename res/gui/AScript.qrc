@@ -30,5 +30,7 @@
         <file alias="ui/icons/step-out.svg">icons/step-out.svg</file>
         <file alias="ui/icons/run-to-cursor.svg">icons/run-to-cursor.svg</file>
         <file alias="ui/icons/skip-trap.svg">icons/skip-trap.svg</file>
+        <file alias="ui/icons/axc-gui.svg">icons/axc-gui.svg</file>
+        <file alias="ui/icons/axc-gui.png">icons/axc-gui.png</file>
     </qresource>
 </RCC>

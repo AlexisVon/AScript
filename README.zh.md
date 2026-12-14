@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="doc/images/logo.png" alt="AScript Logo" width="144" />
+</p>
+
 # AScript — 基于 AlxLib 的可扩展脚本运行时与 Qt6 IDE
 
 [English](README.md) | [简体中文](README.zh.md)
