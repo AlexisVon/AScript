@@ -15,6 +15,7 @@
     <ClCompile Include="..\..\links\cip\src\wire.cpp" />
     <ClCompile Include="..\..\links\cip\src\client.cpp" />
     <ClCompile Include="..\..\links\cip\src\server.cpp" />
+    <ClCompile Include="$(IntDir)$(ProjectName)_meta.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\links\cip\src\internal.h" />
@@ -49,7 +50,9 @@
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="UserMacros">
+    <PythonExe Condition="'$(PythonExe)'==''">py -3</PythonExe>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <OutDir>$(SolutionDir)..\bin\</OutDir>
     <IntDir>$(SolutionDir)..\build\$(ProjectName)\$(Configuration)\</IntDir>
@@ -80,10 +83,10 @@
       <AdditionalDependencies>AlxBase.lib;AlxCore.lib;AlxComm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)..\lib\alxlib\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
-    <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)..\..\links\cip\cip.json" "$(OutDir)cip.json"</Command>
-      <Message>copy cip.json</Message>
-    </PostBuildEvent>
+    <PreBuildEvent>
+      <Command>$(PythonExe) "$(SolutionDir)..\tools\pack_meta.py" --cpp "$(IntDir)$(ProjectName)_meta.cpp" --hint "$(ProjectDir)..\..\links\cip\cip.json"</Command>
+      <Message>embed cip.json</Message>
+    </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -106,10 +109,10 @@
       <AdditionalDependencies>AlxBase.lib;AlxCore.lib;AlxComm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)..\lib\alxlib\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
-    <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)..\..\links\cip\cip.json" "$(OutDir)cip.json"</Command>
-      <Message>copy cip.json</Message>
-    </PostBuildEvent>
+    <PreBuildEvent>
+      <Command>$(PythonExe) "$(SolutionDir)..\tools\pack_meta.py" --cpp "$(IntDir)$(ProjectName)_meta.cpp" --hint "$(ProjectDir)..\..\links\cip\cip.json"</Command>
+      <Message>embed cip.json</Message>
+    </PreBuildEvent>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

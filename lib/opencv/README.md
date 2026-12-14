@@ -7,8 +7,9 @@ holds the pinned install trees; only this README is tracked by git.
 ## Pinned version
 
 OpenCV 4.14.0, tag commit `0654a42e19215ef25b1d367d822f3c630447e7c7`, modules
-`core`, `imgproc`, `imgcodecs`, with bundled PNG/JPEG/TIFF/WebP/Zlib codecs.
-Apache-2.0; bundled third-party notices are installed under
+`core`, `imgproc`, `imgcodecs`, `photo`, `flann`, `features2d`, `calib3d`,
+`objdetect`, with bundled PNG/JPEG/TIFF/WebP/Zlib codecs and `quirc` (QR decoder,
+ISC license). Apache-2.0; bundled third-party notices are installed under
 `share/licenses/opencv4/` (Linux) or `etc/licenses/` (Windows) and must ship
 with any redistribution of `cv.so` / `Cv.dll`.
 
@@ -20,7 +21,12 @@ lib/opencv/
   lib/libopencv_core.a
   lib/libopencv_imgproc.a
   lib/libopencv_imgcodecs.a
-  lib/opencv4/3rdparty/lib*.a   # bundled codecs
+  lib/libopencv_photo.a
+  lib/libopencv_flann.a
+  lib/libopencv_features2d.a
+  lib/libopencv_calib3d.a
+  lib/libopencv_objdetect.a
+  lib/opencv4/3rdparty/lib*.a   # bundled codecs + quirc
   lib/cmake/opencv4/OpenCVConfig.cmake
   share/licenses/opencv4/       # third-party notices
 ```
@@ -57,14 +63,14 @@ cmake -S /tmp/opencv-src -B /tmp/opencv-build \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=$PWD/lib/opencv \
   -DBUILD_SHARED_LIBS=OFF \
-  -DBUILD_LIST=core,imgproc,imgcodecs \
+  -DBUILD_LIST=core,imgproc,imgcodecs,photo,flann,features2d,calib3d,objdetect \
   -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF \
   -DBUILD_opencv_apps=OFF -DBUILD_JAVA=OFF -DBUILD_PYTHON=OFF \
   -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_FFMPEG=OFF -DWITH_GTK=OFF \
   -DWITH_QT=OFF -DWITH_OPENMP=OFF -DWITH_OPENEXR=OFF -DWITH_LAPACK=OFF \
   -DWITH_EIGEN=OFF -DWITH_ITT=OFF -DWITH_V4L=OFF -DWITH_1394=OFF \
   -DWITH_GPHOTO2=OFF -DWITH_OPENNI=OFF -DWITH_OPENNI2=OFF -DWITH_GDAL=OFF \
-  -DWITH_GDCM=OFF -DWITH_QUIRC=OFF -DWITH_ADE=OFF -DWITH_AVIF=OFF \
+  -DWITH_GDCM=OFF -DWITH_QUIRC=ON -DWITH_ADE=OFF -DWITH_AVIF=OFF \
   -DWITH_OPENJPEG=OFF -DWITH_VA=OFF -DWITH_VA_INTEL=OFF -DBUILD_PROTOBUF=OFF \
   -DBUILD_PNG=ON -DBUILD_JPEG=ON -DBUILD_TIFF=ON -DBUILD_WEBP=ON -DBUILD_ZLIB=ON \
   -DOPENCV_ENABLE_NONFREE=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
@@ -84,12 +90,12 @@ projects. Install to `lib/opencv/win-x64/`.
 cmake -S opencv -B opencv-build -G "Visual Studio 18 2026" -A x64 `
   -DCMAKE_INSTALL_PREFIX=<repo>/lib/opencv/win-x64 `
   -DBUILD_WITH_STATIC_CRT=OFF `
-  -DBUILD_SHARED_LIBS=OFF -DBUILD_LIST=core,imgproc,imgcodecs `
+  -DBUILD_SHARED_LIBS=OFF -DBUILD_LIST=core,imgproc,imgcodecs,photo,flann,features2d,calib3d,objdetect `
   -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF `
   -DBUILD_opencv_apps=OFF -DBUILD_JAVA=OFF -DBUILD_PYTHON=OFF `
   -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_FFMPEG=OFF -DWITH_QT=OFF `
   -DWITH_OPENMP=OFF -DWITH_OPENEXR=OFF -DWITH_LAPACK=OFF -DWITH_EIGEN=OFF `
-  -DWITH_ITT=OFF -DWITH_GDAL=OFF -DWITH_GDCM=OFF -DWITH_ADE=OFF `
+  -DWITH_ITT=OFF -DWITH_GDAL=OFF -DWITH_GDCM=OFF -DWITH_QUIRC=ON -DWITH_ADE=OFF `
   -DWITH_OPENJPEG=OFF -DWITH_VA=OFF -DWITH_VA_INTEL=OFF -DBUILD_PROTOBUF=OFF `
   -DBUILD_PNG=ON -DBUILD_JPEG=ON -DBUILD_TIFF=ON -DBUILD_WEBP=ON -DBUILD_ZLIB=ON `
   -DOPENCV_ENABLE_NONFREE=OFF

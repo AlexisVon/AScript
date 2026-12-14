@@ -22,6 +22,8 @@ public:
     // ── editor / output fonts ──
     static QString editorFont(); // family, "Fira Code" default
     static int editorFontSize(); // default 11
+    static QString editorTheme(); // palette id, "gruvbox" default
+    static void setEditorTheme(const QString& _id);
     static int outputFontSize(); // terminal + system log + debug panes, default 11
     static int uiScalePercent(); // whole-UI scale, 100/125/150/175/200; restart to apply
     static void setUiScalePercent(int _pct);
@@ -83,6 +85,8 @@ public:
     static void setDebugOnRun(bool _on);
     static void setMultiThreadDebug(bool _on);
     static void setDebugViewLimit(int _limit);
+    static int breakpointKeepDays(); // breakpoints untouched longer than this are pruned; 0 = keep all
+    static void setBreakpointKeepDays(int _days);
     static int logKeepDays(); // session logs older than this are pruned; 0 = keep all
     static void setLogKeepDays(int _days);
 

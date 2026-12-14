@@ -16,6 +16,7 @@ public:
 
     void showAt(const QPoint& _globalPos, const QList<CompletionItemData>& _items, int _windowRows);
     CompletionItemData currentData() const;
+    void applyTheme();
 
 signals:
     void insertRequested(); // click / Enter / Tab — insertion is editor-side

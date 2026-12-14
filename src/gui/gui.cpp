@@ -2,6 +2,7 @@
 
 #include <iostream>
 
+#include "EditorTheme.h"
 #include "QScriptMain.h"
 #include "QtCompat.h"
 #include "Settings.h"
@@ -32,9 +33,7 @@ namespace gui {
         QScriptMain w;
         // widget-level theme (main window + descendants; app-level reparsed the
         // sheet on every style repolish and warned spuriously)
-        QFile qss(":/ui/theme.qss");
-        if (qss.open(QIODevice::ReadOnly))
-            w.setStyleSheet(QString::fromUtf8(qss.readAll()));
+        w.setStyleSheet(theme::styleSheet());
         // options first, so --runner-trace is honoured wherever it appears
         QString tracePath;
         QString openPath;

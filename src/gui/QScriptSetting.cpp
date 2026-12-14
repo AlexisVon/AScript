@@ -2,6 +2,7 @@
 #include "ui_QScriptSetting.h"
 
 #include "proto/config.h"
+#include "EditorTheme.h"
 #include "Settings.h"
 #include "QtCompat.h"
 
@@ -136,6 +137,10 @@ void QScriptSetting::buildPages() {
     m_fontSize->setFixedHeight(24); // uniform input height
     m_fontSize->setRange(8, 30);
     editorForm->addRow("字号", m_fontSize);
+    m_themeBox = new QComboBox(ui->page);
+    m_themeBox->setFixedHeight(24);
+    for (const auto& t : theme::allThemes()) m_themeBox->addItem(t.name, t.id);
+    editorForm->addRow("配色方案", m_themeBox);
     m_uiScale = new QComboBox(ui->page);
     m_uiScale->setFixedHeight(24);
     for (int pct : {100, 125, 150, 175, 200})
@@ -258,6 +263,21 @@ void QScriptSetting::buildPages() {
     m_viewLimit->setRange(1, 9);
     m_viewLimit->setSuffix(" 个");
     runForm->addRow("视图窗口上限", m_viewLimit);
+    auto* bpKeepRow = new QWidget(runPage);
+    auto* bpKeepLay = new QHBoxLayout(bpKeepRow);
+    bpKeepLay->setContentsMargins(0, 0, 0, 0);
+    bpKeepLay->setSpacing(6);
+    m_bpKeep = new QSpinBox(bpKeepRow);
+    m_bpKeep->setFixedHeight(24);
+    m_bpKeep->setRange(0, 365);
+    m_bpKeep->setSuffix(" 天");
+    m_bpKeep->setSpecialValueText("不清理");
+    auto* clearBpBtn = new QPushButton("立即清理", bpKeepRow);
+    clearBpBtn->setFixedHeight(24);
+    connect(clearBpBtn, &QPushButton::clicked, this, &QScriptSetting::clearBreakpointsRequested);
+    bpKeepLay->addWidget(m_bpKeep, 1);
+    bpKeepLay->addWidget(clearBpBtn);
+    runForm->addRow("断点历史保留", bpKeepRow);
     auto* logKeepRow = new QWidget(runPage);
     auto* logKeepLay = new QHBoxLayout(logKeepRow);
     logKeepLay->setContentsMargins(0, 0, 0, 0);
@@ -357,6 +377,7 @@ void QScriptSetting::loadValues() {
         m_fontBox->setCurrentIndex(m_fontBox->count() - 1);
     }
     m_fontSize->setValue(Settings::editorFontSize());
+    m_themeBox->setCurrentIndex(qMax(0, m_themeBox->findData(Settings::editorTheme())));
     m_uiScale->setCurrentIndex(qMax(0, m_uiScale->findData(Settings::uiScalePercent())));
     m_formatOnSave->setChecked(Settings::formatOnSave());
     m_outputSize->setValue(Settings::outputFontSize());
@@ -376,6 +397,7 @@ void QScriptSetting::loadValues() {
     m_debugOn->setChecked(Settings::debugOnRun());
     m_mtDebug->setChecked(Settings::multiThreadDebug());
     m_viewLimit->setValue(Settings::debugViewLimit());
+    m_bpKeep->setValue(Settings::breakpointKeepDays());
     m_logKeep->setValue(Settings::logKeepDays());
     const alx::uint_64 frame_ms = Settings::runFrameMs();
     m_frameMsOn->setChecked(frame_ms != 0);
@@ -406,6 +428,7 @@ void QScriptSetting::saveValues() {
     QSettings s(QStringLiteral("AScript"), QStringLiteral("AScript"));
     s.setValue("editor/fontFamily", m_fontBox->currentText());
     s.setValue("editor/fontSize", m_fontSize->value());
+    Settings::setEditorTheme(m_themeBox->currentData().toString());
     Settings::setUiScalePercent(m_uiScale->currentData().toInt());
     Settings::setFormatOnSave(m_formatOnSave->isChecked());
     s.setValue("output/fontSize", m_outputSize->value());
@@ -425,6 +448,7 @@ void QScriptSetting::saveValues() {
     Settings::setDebugOnRun(m_debugOn->isChecked());
     Settings::setMultiThreadDebug(m_mtDebug->isChecked());
     Settings::setDebugViewLimit(m_viewLimit->value());
+    Settings::setBreakpointKeepDays(m_bpKeep->value());
     Settings::setLogKeepDays(m_logKeep->value());
     Settings::setRunFrameMs(m_frameMsOn->isChecked() ? static_cast<alx::uint_64>(m_frameMs->value()) : 0);
     Settings::setRunFrameBytes(m_frameBytesOn->isChecked()
@@ -463,6 +487,7 @@ void QScriptSetting::saveValues() {
 void QScriptSetting::resetAll() {
     m_fontBox->setCurrentText("Fira Code");
     m_fontSize->setValue(9);
+    m_themeBox->setCurrentIndex(0);
     m_uiScale->setCurrentIndex(0);
     m_formatOnSave->setChecked(true);
     m_outputSize->setValue(9);
@@ -481,6 +506,7 @@ void QScriptSetting::resetAll() {
     m_debugOn->setChecked(false);
     m_mtDebug->setChecked(false);
     m_viewLimit->setValue(4);
+    m_bpKeep->setValue(30);
     m_logKeep->setValue(7);
     m_frameMsOn->setChecked(true);
     m_frameMs->setValue(static_cast<int>(proto::config::kFrameMsDefault));

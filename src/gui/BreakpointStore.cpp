@@ -1,6 +1,8 @@
 #include "BreakpointStore.h"
 #include "QtCompat.h"
+#include "Settings.h"
 
+#include <QDateTime>
 #include <QFileInfo>
 #include <QSettings>
 
@@ -96,7 +98,12 @@ bool BreakpointStore::toggle(const QString& _path, int _line) {
         m_disabled[key].remove(_line);
         if (m_disabled[key].isEmpty()) m_disabled.remove(key);
     }
-    if (rows.isEmpty()) m_lines.remove(key);
+    if (rows.isEmpty()) {
+        m_lines.remove(key);
+        m_touched.remove(key);
+    } else {
+        m_touched[key] = QDateTime::currentSecsSinceEpoch();
+    }
     save();
     return on;
 }
@@ -106,7 +113,12 @@ void BreakpointStore::remove(const QString& _path, int _line) {
     if (key.isEmpty() || _line <= 0) return;
     if (m_lines.contains(key)) {
         m_lines[key].remove(_line);
-        if (m_lines[key].isEmpty()) m_lines.remove(key);
+        if (m_lines[key].isEmpty()) {
+            m_lines.remove(key);
+            m_touched.remove(key);
+        } else {
+            m_touched[key] = QDateTime::currentSecsSinceEpoch();
+        }
     }
     if (m_disabled.contains(key)) {
         m_disabled[key].remove(_line);
@@ -121,6 +133,17 @@ void BreakpointStore::remove(const QString& _path, int _line) {
         if (m_conditions[key].isEmpty()) m_conditions.remove(key);
     }
     save();
+}
+
+void BreakpointStore::removeFile(const QString& _path) {
+    const QString key = key_of(_path);
+    if (key.isEmpty()) return;
+    const bool had = m_lines.remove(key) > 0;
+    m_disabled.remove(key);
+    m_logs.remove(key);
+    m_conditions.remove(key);
+    m_touched.remove(key);
+    if (had) save();
 }
 
 bool BreakpointStore::relocate(const QString& _path, const QMap<int, int>& _oldToNew) {
@@ -151,8 +174,13 @@ bool BreakpointStore::relocate(const QString& _path, const QMap<int, int>& _oldT
         newConds == oldConds)
         return false;
 
-    if (newLines.isEmpty()) m_lines.remove(key);
-    else m_lines[key] = newLines;
+    if (newLines.isEmpty()) {
+        m_lines.remove(key);
+        m_touched.remove(key);
+    } else {
+        m_lines[key] = newLines;
+        m_touched[key] = QDateTime::currentSecsSinceEpoch();
+    }
     if (newDisabled.isEmpty()) m_disabled.remove(key);
     else m_disabled[key] = newDisabled;
     if (newLogs.isEmpty()) m_logs.remove(key);
@@ -163,11 +191,31 @@ bool BreakpointStore::relocate(const QString& _path, const QMap<int, int>& _oldT
     return true;
 }
 
+QStringList BreakpointStore::pruneOlderThan(int _days) {
+    if (_days <= 0) return {};
+    const qint64 cutoff = QDateTime::currentSecsSinceEpoch() - static_cast<qint64>(_days) * 86400;
+    QStringList removed;
+    for (auto it = m_lines.constBegin(); it != m_lines.constEnd(); ++it) {
+        if (m_touched.value(it.key(), 0) < cutoff) removed.append(it.key());
+    }
+    if (removed.isEmpty()) return {};
+    for (const QString& key : removed) {
+        m_lines.remove(key);
+        m_disabled.remove(key);
+        m_logs.remove(key);
+        m_conditions.remove(key);
+        m_touched.remove(key);
+    }
+    save();
+    return removed;
+}
+
 void BreakpointStore::clearAll() {
     m_lines.clear();
     m_disabled.clear();
     m_logs.clear();
     m_conditions.clear();
+    m_touched.clear();
     save();
 }
 
@@ -187,6 +235,7 @@ void BreakpointStore::setEnabled(const QString& _path, int _line, bool _on) {
     } else {
         m_disabled[key].insert(_line);
     }
+    m_touched[key] = QDateTime::currentSecsSinceEpoch();
     save();
 }
 
@@ -200,6 +249,7 @@ void BreakpointStore::setLog(const QString& _path, int _line, const QString& _lo
         m_lines[key].insert(_line);
         m_logs[key].insert(_line, _log);
     }
+    if (m_lines.contains(key)) m_touched[key] = QDateTime::currentSecsSinceEpoch();
     save();
 }
 
@@ -213,6 +263,7 @@ void BreakpointStore::setCondition(const QString& _path, int _line, const QStrin
         m_lines[key].insert(_line);
         m_conditions[key].insert(_line, _condition);
     }
+    if (m_lines.contains(key)) m_touched[key] = QDateTime::currentSecsSinceEpoch();
     save();
 }
 
@@ -271,6 +322,25 @@ BreakpointStore::BreakpointStore() {
         }
         settings().endGroup();
     }
+
+    settings().beginGroup(QLatin1String("breakpointTouched"));
+    for (const QString& key : settings().childKeys()) {
+        const qint64 ts = settings().value(key).toLongLong();
+        if (ts > 0) m_touched.insert(settings_path(key), ts);
+    }
+    settings().endGroup();
+
+    // Seed missing timestamps for legacy entries so upgrading does not wipe them immediately.
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    bool seeded = false;
+    for (auto it = m_lines.constBegin(); it != m_lines.constEnd(); ++it) {
+        if (!m_touched.contains(it.key())) {
+            m_touched.insert(it.key(), now);
+            seeded = true;
+        }
+    }
+    if (seeded) save();
+    pruneOlderThan(Settings::breakpointKeepDays());
 }
 
 QString BreakpointStore::key_of(const QString& _path) {
@@ -303,4 +373,10 @@ void BreakpointStore::save() const {
             s.setValue(settings_key(path.key()), encode_rows(path.value()));
         s.endGroup();
     }
+
+    s.remove(QLatin1String("breakpointTouched"));
+    s.beginGroup(QLatin1String("breakpointTouched"));
+    for (auto it = m_touched.constBegin(); it != m_touched.constEnd(); ++it)
+        s.setValue(settings_key(it.key()), it.value());
+    s.endGroup();
 }

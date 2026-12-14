@@ -51,7 +51,7 @@ namespace core {
             if (fw.size() < 3)
                 throw alx::script::script_exception{alx::script::error_type::ArgError,
                                                     "vec_insert: expected position and value"};
-            auto& v = as_vec(fw[0], "vec_insert vec");
+            auto& v = as_vec(fw.ref(0, "vec_insert vec: expected a variable"), "vec_insert vec");
             alx::int_64 p = as_int(fw[1], "vec_insert pos");
             if (p < 0) p = 0;
             if (p > static_cast<alx::int_64>(v.size())) p = static_cast<alx::int_64>(v.size());
@@ -62,14 +62,14 @@ namespace core {
         static void ext_remove(alx::script::fwrap& fw) {
             if (fw.size() < 2)
                 throw alx::script::script_exception{alx::script::error_type::ArgError, "vec_remove: expected position"};
-            auto& v = as_vec(fw[0], "vec_remove vec");
+            auto& v = as_vec(fw.ref(0, "vec_remove vec: expected a variable"), "vec_remove vec");
             alx::int_64 idx = as_int(fw[1], "vec_remove pos");
             if (idx >= 0 && idx < static_cast<alx::int_64>(v.size())) v.erase(v.begin() + static_cast<size_t>(idx));
             fw.freturn();
         }
 
         static void ext_sort(alx::script::fwrap& fw) {
-            auto& v = as_vec(fw[0], "vec_sort vec");
+            auto& v = as_vec(fw.ref(0, "vec_sort vec: expected a variable"), "vec_sort vec");
             bool desc = fw.size() > 1 && fw[1].is<bool>() && fw[1].to<bool>();
             std::sort(v.begin(), v.end(), [desc](const alx::variant& x, const alx::variant& y) {
                 if (x.is<alx::int_64>() && y.is<alx::int_64>())
@@ -84,15 +84,16 @@ namespace core {
         }
 
         static void ext_reverse(alx::script::fwrap& fw) {
-            auto& v = as_vec(fw[0], "vec_reverse vec");
+            auto& v = as_vec(fw.ref(0, "vec_reverse vec: expected a variable"), "vec_reverse vec");
             std::reverse(v.begin(), v.end());
             fw.freturn();
         }
 
         static void ext_merge(alx::script::fwrap& fw) {
-            auto& v = as_vec(fw[0], "vec_merge vec");
+            auto& slot = fw.ref(0, "vec_merge vec: expected a variable");
+            auto& v = as_vec(slot, "vec_merge vec");
             alx::variant& other = fw[1];
-            if (&other == &fw[0]) { // self-merge — snapshot, insert realloc invalidates iterators
+            if (&other == &slot) { // self-merge — snapshot, insert realloc invalidates iterators
                 alx::varvec tmp = v;
                 v.insert(v.end(), tmp.begin(), tmp.end());
             } else if (other.is<alx::varvec>()) {

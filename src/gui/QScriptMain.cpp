@@ -4,9 +4,11 @@
 #include "BreakpointStore.h"
 #include "CompilePanel.h"
 #include "EditorArea.h"
+#include "EditorTheme.h"
 #include "FileTreeDock.h"
 #include "HintProvider.h"
 #include "Icons.h"
+#include "ImageViewTab.h"
 #include "LangRefDock.h"
 #include "OpenFilesPanel.h"
 #include "PropsPanel.h"
@@ -21,6 +23,7 @@
 #include "ScriptEditor.h"
 #include "SearchPanel.h"
 #include "Settings.h"
+#include "ShellConsole.h"
 #include "debug/PerfSampler.h"
 #include "debug/VariablesModel.h"
 #include "UiTerminal.h"
@@ -106,10 +109,8 @@ namespace {
         return tabBar != nullptr && tabBar->isVisible() ? tabBar->height() : 0;
     }
 
-    // frameScopeText — top-level frames have no function name ("顶层")
-    QString frameScopeText(const QString& _name, bool _topLevel) {
-        return _topLevel ? QStringLiteral("作用域: 顶层")
-                         : QStringLiteral("作用域: 帧 ") + _name;
+    QString frameScopeText(const QString& _name) {
+        return QStringLiteral("作用域: ") + _name;
     }
 
     // apply_editor_breakpoints — push BreakpointStore kinds (normal/conditional/log/disabled) to the gutter
@@ -159,6 +160,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     // (openDir), output/debug pop up on run. Uniform minimum sizes keep the
     // layout from jumping when they toggle.
     ui->dockFiles->hide();
+    ui->dockDebug->setWindowTitle(QStringLiteral("变量"));
     ui->dockDebug->hide();
     ui->dockOutput->hide();
     ui->dockFiles->setMinimumWidth(200);
@@ -236,6 +238,7 @@ QScriptMain::QScriptMain(QWidget* parent)
         QTimer::singleShot(0, this, fitFiles);
         updateWindowTitle();
         updateEditorActions();
+        refreshBreakpointList();
         if (!m_worker->isRunning() && !m_paused) updateStatusBar();
         if (m_debugBar != nullptr && m_debugBar->isVisible()) {
             const int top = debug_bar_top(m_editorArea) + 4;
@@ -281,6 +284,9 @@ QScriptMain::QScriptMain(QWidget* parent)
             });
     ui->outputTabs->addTab(m_searchPanel, "搜索");
 
+    m_shell = new ShellConsole;
+    ui->outputTabs->addTab(m_shell, "终端");
+
     // debug dock panes: variables on top, call stack / modules below
     m_varsModel = new VariablesModel(this);
     m_scopeLabel = new QLabel(QStringLiteral("作用域: -"));
@@ -322,11 +328,13 @@ QScriptMain::QScriptMain(QWidget* parent)
     m_debugVars->setRootIsDecorated(true);
     m_debugVars->setAlternatingRowColors(true);
     m_debugVars->setUniformRowHeights(true);
+    m_debugVars->setIndentation(14);
+    m_debugVars->setTextElideMode(Qt::ElideMiddle);
     m_debugVars->header()->setStretchLastSection(false);
     m_debugVars->header()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_debugVars->header()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_debugVars->setColumnWidth(0, 120);
-    m_debugVars->setColumnWidth(2, 40);
+    m_debugVars->setColumnWidth(0, 110);
+    m_debugVars->setColumnWidth(2, 36);
     auto* varsPane = new QWidget;
     auto* varsLay = new QVBoxLayout(varsPane);
     varsLay->setContentsMargins(0, 0, 0, 0);
@@ -339,25 +347,39 @@ QScriptMain::QScriptMain(QWidget* parent)
     m_debugStack->setColumnCount(2);
     m_debugStack->setHeaderLabels({QStringLiteral("函数"), QStringLiteral("位置")});
     m_debugStack->setRootIsDecorated(false);
+    m_debugStack->setIndentation(0);
+    m_debugStack->setAlternatingRowColors(true);
+    m_debugStack->setUniformRowHeights(true);
+    m_debugStack->setTextElideMode(Qt::ElideMiddle);
     m_debugStack->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_debugStack->setSelectionMode(QAbstractItemView::SingleSelection);
     m_debugStack->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_debugStack->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_debugStack->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_debugStack->header()->setStretchLastSection(true);
+    m_debugStack->header()->setSectionResizeMode(0, QHeaderView::Interactive);
+    m_debugStack->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_debugStack->setColumnWidth(0, 130);
 
     m_debugTree = new QTreeWidget; // ent/link module tree
     m_debugTree->setHeaderHidden(true);
+    m_debugTree->setIndentation(12);
+    m_debugTree->setAlternatingRowColors(true);
+    m_debugTree->setUniformRowHeights(true);
     m_debugTree->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
     m_threadTree = new QTreeWidget;
     m_threadTree->setColumnCount(2);
     m_threadTree->setHeaderLabels({QStringLiteral("线程"), QStringLiteral("位置")});
     m_threadTree->setRootIsDecorated(true);
+    m_threadTree->setIndentation(12);
+    m_threadTree->setAlternatingRowColors(true);
+    m_threadTree->setUniformRowHeights(true);
     m_threadTree->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_threadTree->setSelectionMode(QAbstractItemView::SingleSelection);
     m_threadTree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_threadTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_threadTree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_threadTree->header()->setStretchLastSection(true);
+    m_threadTree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
+    m_threadTree->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_threadTree->setColumnWidth(0, 110);
     m_threadLabel = new QLabel(QStringLiteral("线程: -"));
     m_threadLabel->setObjectName(QStringLiteral("threadLabel"));
     auto* threadPane = new QWidget;
@@ -367,24 +389,24 @@ QScriptMain::QScriptMain(QWidget* parent)
     threadLay->addWidget(m_threadLabel);
     threadLay->addWidget(m_threadTree);
 
-    // breakpoints tab: unified list with enable toggle, jump, delete and clear-all
+    // breakpoints dock: scoped list with enable toggle, jump, delete and scoped clear
     auto* bpPane = new QWidget;
     auto* bpLay = new QVBoxLayout(bpPane);
     bpLay->setContentsMargins(0, 0, 0, 0);
     bpLay->setSpacing(2);
     auto* bpBar = new QHBoxLayout;
-    bpBar->setContentsMargins(4, 2, 4, 0);
+    bpBar->setContentsMargins(6, 2, 4, 0);
     bpBar->setSpacing(4);
-    auto* bpHint = new QLabel(QStringLiteral("全部断点"), bpPane);
-    bpHint->setStyleSheet(QStringLiteral("color:#a89984;"));
+    m_bpHint = new QLabel(QStringLiteral("断点 · 0"), bpPane);
+    m_bpHint->setProperty("role", QStringLiteral("muted"));
     auto* bpClearBtn = new QToolButton(bpPane);
     bpClearBtn->setIcon(gui::icons::load(QStringLiteral("trash")));
     bpClearBtn->setIconSize(QSize(13, 13));
     bpClearBtn->setFixedSize(20, 20);
-    bpClearBtn->setToolTip(QStringLiteral("清空所有断点"));
+    bpClearBtn->setToolTip(QStringLiteral("清空当前列表断点"));
     bpClearBtn->setAutoRaise(true);
     bpClearBtn->setCursor(Qt::PointingHandCursor);
-    bpBar->addWidget(bpHint);
+    bpBar->addWidget(m_bpHint);
     bpBar->addStretch();
     bpBar->addWidget(bpClearBtn);
     bpLay->addLayout(bpBar);
@@ -393,23 +415,31 @@ QScriptMain::QScriptMain(QWidget* parent)
     m_bpTree->setColumnCount(2);
     m_bpTree->setHeaderLabels({QStringLiteral("位置"), QStringLiteral("条件/日志")});
     m_bpTree->setRootIsDecorated(false);
+    m_bpTree->setIndentation(0);
+    m_bpTree->setAlternatingRowColors(true);
+    m_bpTree->setUniformRowHeights(true);
+    m_bpTree->setTextElideMode(Qt::ElideMiddle);
     m_bpTree->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_bpTree->setSelectionMode(QAbstractItemView::SingleSelection);
     m_bpTree->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_bpTree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_bpTree->header()->setStretchLastSection(true);
+    m_bpTree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
     m_bpTree->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_bpTree->setColumnWidth(0, 150);
     bpLay->addWidget(m_bpTree, 1);
 
     connect(bpClearBtn, &QToolButton::clicked, this, [this] {
-        if (!BreakpointStore::instance().hasAny()) return;
-        const auto entries = BreakpointStore::instance().all();
-        BreakpointStore::instance().clearAll();
+        if (m_bpTree->topLevelItemCount() == 0) return;
         QSet<QString> paths;
-        for (const auto& e : entries) paths.insert(e.path);
-        for (const QString& p : paths) m_worker->syncBreakpoints(p);
+        for (int i = 0; i < m_bpTree->topLevelItemCount(); ++i)
+            paths.insert(m_bpTree->topLevelItem(i)->data(0, Qt::UserRole).toString());
+        for (const QString& p : paths) {
+            BreakpointStore::instance().removeFile(p);
+            m_worker->syncBreakpoints(p);
+        }
         apply_editor_breakpoints(m_editorArea->currentEditor(), m_editorArea->currentPath());
         refreshBreakpointList();
-        logSys(QStringLiteral("已清空所有断点"));
+        logSys(QStringLiteral("已清空当前范围断点"));
     });
     connect(m_bpTree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* _item, int _col) {
         if (m_bpRefreshing || !_item || _col != 0) return;
@@ -478,27 +508,45 @@ QScriptMain::QScriptMain(QWidget* parent)
         }
     });
 
-    auto* lowerRight = new QTabWidget;
-    lowerRight->setDocumentMode(true);
-    lowerRight->addTab(m_debugTree, QStringLiteral("模块"));
-    lowerRight->addTab(threadPane, QStringLiteral("线程"));
-    lowerRight->addTab(bpPane, QStringLiteral("断点"));
-
-    auto* lowerSplit = new QSplitter(Qt::Horizontal);
-    lowerSplit->addWidget(m_debugStack);
-    lowerSplit->addWidget(lowerRight);
-    lowerSplit->setStretchFactor(0, 2);
-    lowerSplit->setStretchFactor(1, 1);
-
-    auto* debugSplit = new QSplitter(Qt::Vertical, ui->debugPanes);
-    debugSplit->addWidget(varsPane);
-    debugSplit->addWidget(lowerSplit);
-    debugSplit->setStretchFactor(0, 3);
-    debugSplit->setStretchFactor(1, 1);
-    debugSplit->setSizes({300, 100});
+    // Variables dock (ui->dockDebug) owns only the variable inspector for maximum density.
     auto* debugLay = new QVBoxLayout(ui->debugPanes);
     debugLay->setContentsMargins(0, 0, 0, 0);
-    debugLay->addWidget(debugSplit);
+    debugLay->addWidget(varsPane);
+
+    // Call stack dock: frames on the left, conditional modules/threads tabs on the right.
+    m_stackAuxTabs = new QTabWidget;
+    m_stackAuxTabs->setDocumentMode(true);
+    m_stackAuxTabs->addTab(m_debugTree, QStringLiteral("模块"));
+    m_stackAuxTabs->addTab(threadPane, QStringLiteral("线程"));
+    m_stackAuxTabs->hide();
+
+    auto* stackSplit = new QSplitter(Qt::Horizontal);
+    stackSplit->addWidget(m_debugStack);
+    stackSplit->addWidget(m_stackAuxTabs);
+    stackSplit->setStretchFactor(0, 3);
+    stackSplit->setStretchFactor(1, 2);
+
+    m_stackDock = new QDockWidget(QStringLiteral("调用栈"), this);
+    m_stackDock->setObjectName(QStringLiteral("dockStack"));
+    m_stackDock->setAllowedAreas(Qt::AllDockWidgetAreas);
+    m_stackDock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetClosable);
+    m_stackDock->setMinimumWidth(200);
+    m_stackDock->setWidget(stackSplit);
+    addDockWidget(Qt::RightDockWidgetArea, m_stackDock);
+    splitDockWidget(ui->dockDebug, m_stackDock, Qt::Vertical);
+    m_stackDock->hide();
+
+    // Breakpoints dock: independent, tabbed alongside call stack by default.
+    m_bpDock = new QDockWidget(QStringLiteral("断点"), this);
+    m_bpDock->setObjectName(QStringLiteral("dockBreakpoints"));
+    m_bpDock->setAllowedAreas(Qt::AllDockWidgetAreas);
+    m_bpDock->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetClosable);
+    m_bpDock->setMinimumWidth(200);
+    m_bpDock->setWidget(bpPane);
+    addDockWidget(Qt::RightDockWidgetArea, m_bpDock);
+    tabifyDockWidget(m_stackDock, m_bpDock);
+    m_stackDock->raise();
+    m_bpDock->hide();
 
     m_viewSlots.reserve(kMaxViewSlots);
     for (int i = 0; i < kMaxViewSlots; ++i) {
@@ -615,6 +663,9 @@ QScriptMain::QScriptMain(QWidget* parent)
         m_debugStack->clear();
         m_debugTree->clear();
         m_threadTree->clear();
+        m_hasModules = false;
+        m_hasMultiThreads = false;
+        updateStackAuxVisibility();
         m_threadLabel->setText(QStringLiteral("线程: -"));
         m_scope = scope::none;
         m_scopeLabel->setText(QStringLiteral("作用域: -"));
@@ -669,8 +720,7 @@ QScriptMain::QScriptMain(QWidget* parent)
             QTreeWidgetItem* top = m_debugStack->topLevelItem(0);
             m_debugStack->setCurrentItem(top);
             m_scope = scope::frame;
-            m_scopeLabel->setText(
-                frameScopeText(top->text(0), top->data(0, Qt::UserRole + 4).toBool()));
+            m_scopeLabel->setText(frameScopeText(top->text(0)));
             highlightModule(top->data(0, Qt::UserRole + 1).toString(),
                             top->data(0, Qt::UserRole + 2).toString());
         }
@@ -687,6 +737,29 @@ QScriptMain::QScriptMain(QWidget* parent)
     });
     connect(m_debugStack, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* _item, int) {
         if (_item) selectFrame(_item->data(0, Qt::UserRole).toString());
+    });
+    connect(m_debugStack, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* _item, int) {
+        if (!_item) return;
+        QString file = _item->data(0, Qt::UserRole + 1).toString();
+        const int line = _item->data(0, Qt::UserRole + 3).toInt();
+        if (file.startsWith(QLatin1String("file:"))) file = file.mid(5);
+        if (file.isEmpty()) return;
+        QString axp, key;
+        if (splitAxpKey(file, axp, key)) {
+            lockAxpView(axp, key, _item->data(0, Qt::UserRole + 2).toString());
+            return;
+        }
+        if (file.endsWith(QLatin1String(".axp"))) {
+            openAxpView(file);
+            return;
+        }
+        openFile(file);
+        if (line > 0) {
+            if (ScriptEditor* ed = m_editorArea->currentEditor()) {
+                ed->gotoLine(line);
+                ed->setFocus();
+            }
+        }
     });
     // module tree single click: variables follow the module (links have no ref)
     connect(m_debugTree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* _item, int) {
@@ -776,6 +849,7 @@ QScriptMain::QScriptMain(QWidget* parent)
             m_mode = WorkMode::File;
         updateWindowTitle();
         updateEditorActions();
+        refreshBreakpointList();
         if (!m_worker->isRunning() && !m_paused) updateStatusBar();
         apply_editor_breakpoints(m_editorArea->currentEditor(), _path);
         m_fileTree->selectFile(_path);
@@ -818,6 +892,7 @@ QScriptMain::QScriptMain(QWidget* parent)
     });
 
     m_setting = new QScriptSetting(this);
+    connect(m_setting, &QScriptSetting::clearBreakpointsRequested, this, &QScriptMain::clearAllBreakpoints);
     connect(m_setting, &QScriptSetting::clearLogsRequested, this, &QScriptMain::clearAllLogs);
     connect(m_setting, &QScriptSetting::settingsApplied, this, [this] {
         applySettingsFromConfig();
@@ -962,7 +1037,9 @@ void QScriptMain::dropEvent(QDropEvent* _e) {
 
 void QScriptMain::openFile(const QString& _path) {
     applyDockLayout();
-    if (!m_editorArea->openFile(_path)) {
+    const bool isImg = ImageViewTab::isImageSuffix(QFileInfo(_path).suffix());
+    const bool ok = isImg ? m_editorArea->openImage(_path) : (m_editorArea->openFile(_path) != nullptr);
+    if (!ok) {
         setStatus("无法打开 " + _path, "error");
         logSys("打开失败: " + _path);
     } else {
@@ -970,6 +1047,7 @@ void QScriptMain::openFile(const QString& _path) {
         if (m_dir.isEmpty()) m_mode = WorkMode::File;
         updateWindowTitle();
         updateEditorActions();
+        refreshBreakpointList();
         if (!m_worker->isRunning() && !m_paused) updateStatusBar();
     }
 }
@@ -990,6 +1068,21 @@ void QScriptMain::logSys(const QString& _msg) {
 
 void QScriptMain::setRunnerTracePath(const QString& _path) {
     m_worker->setRunnerTracePath(_path);
+}
+
+void QScriptMain::clearAllBreakpoints() {
+    const auto answer = QMessageBox::question(this, QStringLiteral("清空所有断点"),
+                                              QStringLiteral("清空所有历史文件的全部断点记录？"),
+                                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes) return;
+    const auto entries = BreakpointStore::instance().all();
+    BreakpointStore::instance().clearAll();
+    QSet<QString> paths;
+    for (const auto& e : entries) paths.insert(e.path);
+    for (const QString& p : paths) m_worker->syncBreakpoints(p);
+    apply_editor_breakpoints(m_editorArea->currentEditor(), m_editorArea->currentPath());
+    refreshBreakpointList();
+    logSys(QStringLiteral("已清空所有历史断点"));
 }
 
 void QScriptMain::clearAllLogs() {
@@ -1013,6 +1106,8 @@ void QScriptMain::clearAllLogs() {
 }
 
 void QScriptMain::applySettingsFromConfig() {
+    const QString qss = theme::styleSheet();
+    if (styleSheet() != qss) setStyleSheet(qss);
     // output panes: one shared font size (family stays the fixed system font)
     QFont outFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     outFont.setPointSize(Settings::outputFontSize());
@@ -1022,6 +1117,7 @@ void QScriptMain::applySettingsFromConfig() {
     m_threadTree->setFont(outFont);
     if (m_bpTree) m_bpTree->setFont(outFont);
     if (m_searchPanel) m_searchPanel->applySettings();
+    if (m_shell) m_shell->applySettings();
     m_terminal->applySettings();
     if (m_perfMem) m_perfMem->setLimit(static_cast<double>(Settings::runMemBytes()));
     if (m_langRef) m_langRef->applySettings();
@@ -1038,6 +1134,12 @@ void QScriptMain::applySettingsFromConfig() {
     }
     // editors: font + completion params for every open doc
     m_editorArea->applySettings();
+    const QStringList pruned = BreakpointStore::instance().pruneOlderThan(Settings::breakpointKeepDays());
+    if (!pruned.isEmpty()) {
+        for (const QString& p : pruned) m_worker->syncBreakpoints(p);
+        apply_editor_breakpoints(m_editorArea->currentEditor(), m_editorArea->currentPath());
+    }
+    refreshBreakpointList();
     // action shortcuts: rebind from the table (already registered in buildMenus)
     for (auto it = m_actionById.cbegin(); it != m_actionById.cend(); ++it)
         it.value()->setShortcut(Settings::shortcut(it.key()));
@@ -1082,8 +1184,8 @@ void QScriptMain::saveLayout() {
 
 void QScriptMain::openFileDialog() {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("打开脚本"), QString(),
-        QStringLiteral("AScript (*.axc *.ax *.axp *.json *.txt *.md);;所有文件 (*)"));
+        this, QStringLiteral("打开文件"), QString(),
+        QStringLiteral("AScript (*.axc *.ax *.axp *.json *.txt *.md);;图片 (*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff);;所有文件 (*)"));
     if (path.isEmpty()) return;
     Settings::addRecentPath(QFileInfo(path).absoluteFilePath()); // dialogs feed recents
     const QString suffix = QFileInfo(path).suffix();
@@ -1144,6 +1246,7 @@ void QScriptMain::openDir(const QString& _path) {
     clearProject();
     m_fileTree->setRootPath(m_dir);
     if (m_searchPanel) m_searchPanel->setRootDir(m_dir);
+    if (m_shell) m_shell->setWorkingDirectory(m_dir);
     updateModeUi(); // folder baseline; a project or parse error may replace it
     scanAx(m_dir); // may switch to Project and open main
     refreshHintContext(); // folder context when no project was activated
@@ -1411,6 +1514,7 @@ void QScriptMain::closeFolder() {
 void QScriptMain::updateModeUi() {
     if (m_closeProjectAction) m_closeProjectAction->setEnabled(!m_startupAx.isEmpty());
     if (m_closeFolderAction) m_closeFolderAction->setEnabled(!m_dir.isEmpty());
+    refreshBreakpointList();
     updateWindowTitle();
     updateDockTitle();
     updateStatusBar();
@@ -1688,6 +1792,14 @@ void QScriptMain::buildMenus() {
     bind(toolMenu->addAction("编译(&B)…"), "tool.compile",
          [this] { openCompilePanel(QString(), false); });
     bind(toolMenu->addAction("格式化(&F)"), "tool.format", [this] { formatCurrent(); });
+    toolMenu->addAction("系统终端(&T)", this, [this] {
+        ui->dockOutput->setVisible(true);
+        ui->dockOutput->raise();
+        if (m_shell) {
+            ui->outputTabs->setCurrentWidget(m_shell);
+            m_shell->focusInput();
+        }
+    });
     QMenu* hintMenu = toolMenu->addMenu("提示缓存");
     hintMenu->addAction("重载", this, [this] {
         refreshHintContext();
@@ -1704,6 +1816,8 @@ void QScriptMain::buildMenus() {
     viewMenu->addAction(ui->dockFiles->toggleViewAction());
     viewMenu->addAction(ui->dockOutput->toggleViewAction());
     viewMenu->addAction(ui->dockDebug->toggleViewAction());
+    viewMenu->addAction(m_stackDock->toggleViewAction());
+    viewMenu->addAction(m_bpDock->toggleViewAction());
     viewMenu->addAction(m_perfDock->toggleViewAction());
     viewMenu->addAction(m_langDock->toggleViewAction());
     viewMenu->addSeparator();
@@ -2063,21 +2177,73 @@ void QScriptMain::refreshBreakpointList() {
     if (!m_bpTree) return;
     m_bpRefreshing = true;
     m_bpTree->clear();
-    for (const auto& e : BreakpointStore::instance().all()) {
+
+    QSet<QString> openPaths;
+    for (const auto& doc : m_editorArea->openDocuments()) {
+        if (doc.path.isEmpty()) continue;
+        const QFileInfo fi(doc.path);
+        const QString canon = fi.canonicalFilePath();
+        openPaths.insert(canon.isEmpty() ? fi.absoluteFilePath() : canon);
+    }
+
+    QString dirPrefix;
+    if (!m_dir.isEmpty()) {
+        const QFileInfo dfi(m_dir);
+        const QString canon = dfi.canonicalFilePath();
+        dirPrefix = canon.isEmpty() ? dfi.absoluteFilePath() : canon;
+        if (!dirPrefix.endsWith(QLatin1Char('/'))) dirPrefix.append(QLatin1Char('/'));
+    }
+
+    const auto allEntries = BreakpointStore::instance().all();
+    const QColor dimColor = theme::currentTheme().gray;
+    int shown = 0;
+    for (const auto& e : allEntries) {
+        const bool inDir = !dirPrefix.isEmpty() && e.path.startsWith(dirPrefix);
+        const bool isOpen = openPaths.contains(e.path);
+        if (!inDir && !isOpen) continue;
+
         auto* item = new QTreeWidgetItem(m_bpTree);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(0, e.enabled ? Qt::Checked : Qt::Unchecked);
-        item->setText(0, QStringLiteral("%1:%2").arg(QFileInfo(e.path).fileName()).arg(e.line));
+        const QString label = inDir ? e.path.mid(dirPrefix.size()) : QFileInfo(e.path).fileName();
+        item->setText(0, QStringLiteral("%1:%2").arg(label).arg(e.line));
         item->setToolTip(0, e.path);
-        QString detail;
-        if (!e.log.isEmpty()) detail = QStringLiteral("[log] ") + e.log;
-        else if (!e.condition.isEmpty()) detail = QStringLiteral("[if] ") + e.condition;
+
+        QStringList tags;
+        if (!e.condition.isEmpty()) tags << (QStringLiteral("[if] ") + e.condition);
+        if (!e.log.isEmpty()) tags << (QStringLiteral("[log] ") + e.log);
+        const QString detail = tags.join(QStringLiteral("  "));
         item->setText(1, detail);
         item->setToolTip(1, detail);
+        if (!e.enabled) {
+            item->setForeground(0, dimColor);
+            item->setForeground(1, dimColor);
+        }
         item->setData(0, Qt::UserRole, e.path);
         item->setData(0, Qt::UserRole + 1, e.line);
+        ++shown;
+    }
+
+    if (m_bpHint) {
+        const QString scope = m_dir.isEmpty() ? QStringLiteral("已打开") : QStringLiteral("工程");
+        m_bpHint->setText(QStringLiteral("%1 · %2").arg(scope).arg(shown));
+        m_bpHint->setToolTip(allEntries.size() > shown
+                                 ? QStringLiteral("当前显示 %1 个，全局共保存 %2 个断点")
+                                       .arg(shown)
+                                       .arg(allEntries.size())
+                                 : QString());
     }
     m_bpRefreshing = false;
+}
+
+void QScriptMain::updateStackAuxVisibility() {
+    if (!m_stackAuxTabs) return;
+    m_stackAuxTabs->setTabVisible(0, m_hasModules);
+    m_stackAuxTabs->setTabVisible(1, m_hasMultiThreads);
+    const bool any = m_hasModules || m_hasMultiThreads;
+    m_stackAuxTabs->setVisible(any);
+    if (any && !m_stackAuxTabs->isTabVisible(m_stackAuxTabs->currentIndex()))
+        m_stackAuxTabs->setCurrentIndex(m_hasModules ? 0 : 1);
 }
 
 // runAx — .ax config-driven run: parse errors → status bar; engine runs on
@@ -2092,6 +2258,7 @@ void QScriptMain::runAx(const QString& _axPath, bool _debug) {
     m_terminal->clear();
     ui->dockOutput->setVisible(true);
     ui->dockDebug->setVisible(true);
+    if (_debug && m_stackDock) m_stackDock->setVisible(true);
     showDebugBar();
     setStatus("运行中… " + QFileInfo(_axPath).fileName(), "running");
     m_runAction->setEnabled(false);
@@ -2124,6 +2291,7 @@ void QScriptMain::runCurrent(bool _debug) {
     // running: surface the output + debug docks (visibilityChanged syncs the buttons)
     ui->dockOutput->setVisible(true);
     ui->dockDebug->setVisible(true);
+    if (_debug && m_stackDock) m_stackDock->setVisible(true);
     showDebugBar();
     m_runningAxp = QFileInfo(path).suffix() == "axp" ? path : QString(); // .axp breakpoint binding
     ed->clearExecutionLine();
@@ -2181,6 +2349,7 @@ void QScriptMain::runFile(const QString& _path, bool _debug) {
     m_terminal->clear();
     ui->dockOutput->setVisible(true);
     ui->dockDebug->setVisible(true);
+    if (_debug && m_stackDock) m_stackDock->setVisible(true);
     showDebugBar();
     m_runningAxp = isAxp ? QFileInfo(_path).absoluteFilePath() : QString();
     setStatus(QStringLiteral("运行中…"), "running");
@@ -2241,32 +2410,21 @@ void QScriptMain::interruptSession() {
     setStatus(QStringLiteral("中断中…"), "paused");
 }
 
-// fillModuleList — root modules from the paused run's module snapshot
+// fillModuleList — root modules from the paused run's module snapshot (links excluded)
 void QScriptMain::fillModuleList(const QVariantList& _nodes) {
     m_debugTree->clear();
     for (const auto& nv : _nodes) {
         const QVariantMap n = nv.toMap();
+        if (n.value(QStringLiteral("kind")).toString() != QLatin1String("module")) continue;
         auto* item = new QTreeWidgetItem(m_debugTree);
         item->setText(0, n.value(QStringLiteral("name")).toString());
-        // only modules have a path and a variable view; a link's value is a placeholder
-        const bool is_module = n.value(QStringLiteral("kind")).toString() == QLatin1String("module");
-        const QString path = is_module ? n.value(QStringLiteral("value")).toString() : QString();
+        const QString path = n.value(QStringLiteral("value")).toString();
         item->setData(0, Qt::UserRole, path);
         item->setData(0, Qt::UserRole + 1, n.value(QStringLiteral("ref")).toString());
-        if (is_module) {
-            if (!path.isEmpty()) item->setToolTip(0, path);
-        } else {
-            item->setFlags(item->flags() & ~Qt::ItemIsSelectable);
-            item->setForeground(0, m_debugTree->palette().color(QPalette::Disabled, QPalette::Text));
-            item->setToolTip(0, QStringLiteral("link 无变量视图"));
-        }
+        if (!path.isEmpty()) item->setToolTip(0, path);
     }
-    if (m_debugTree->topLevelItemCount() == 0) { // placeholder while the snapshot is empty
-        auto* empty = new QTreeWidgetItem(m_debugTree);
-        empty->setText(0, QStringLiteral("无模块数据"));
-        empty->setFlags(Qt::NoItemFlags);
-        empty->setForeground(0, m_debugTree->palette().color(QPalette::Disabled, QPalette::Text));
-    }
+    m_hasModules = m_debugTree->topLevelItemCount() > 0;
+    updateStackAuxVisibility();
     m_debugTree->expandAll();
     // the modules snapshot lags the stack; replay the frame's module highlight
     if (m_scope == scope::frame)
@@ -2328,6 +2486,8 @@ void QScriptMain::fillThreadList(const QVariantList& _threads, quint64 _stop, in
     m_threadLabel->setText(QStringLiteral("线程 %1/%2 已捕获")
                                .arg(_captured)
                                .arg(_known > 0 ? _known : 1));
+    m_hasMultiThreads = (_known > 1 || _threads.size() > 1);
+    updateStackAuxVisibility();
 }
 
 // fillFrameList — call stack, innermost frame first
@@ -2337,10 +2497,14 @@ void QScriptMain::fillFrameList(const QVariantList& _frames) {
         const QVariantMap f = fv.toMap();
         auto* item = new QTreeWidgetItem(m_debugStack);
         const QString func = f.value(QStringLiteral("func")).toString();
+        const QString alias = f.value(QStringLiteral("alias")).toString();
         const bool internal = f.value(QStringLiteral("internal")).toBool();
         const bool topLevel = !internal && (func.isEmpty() || func == QLatin1String("?"));
-        item->setText(0, internal ? QStringLiteral("[内部代码] %1").arg(func.isEmpty() ? QStringLiteral("?") : func)
-                                  : (topLevel ? QStringLiteral("顶层") : func));
+        const QString scope = alias.isEmpty() ? QStringLiteral("::") : alias;
+        item->setText(0, internal
+                             ? QStringLiteral("[内部代码] %1").arg(func.isEmpty() ? QStringLiteral("?") : func)
+                             : (topLevel ? QStringLiteral("[%1]").arg(scope)
+                                         : QStringLiteral("[%1] %2").arg(scope, func)));
         item->setData(0, Qt::UserRole + 4, topLevel);
         if (internal) {
             item->setForeground(0, m_debugStack->palette().color(QPalette::Disabled, QPalette::Text));
@@ -2367,18 +2531,16 @@ void QScriptMain::selectFrame(const QString& _ref) {
     m_varsModel->setRoot(_ref);
     m_debugTree->clearSelection();
     QString name = _ref;
-    bool topLevel = false;
     for (int i = 0; i < m_debugStack->topLevelItemCount(); ++i) {
         QTreeWidgetItem* item = m_debugStack->topLevelItem(i);
         if (item->data(0, Qt::UserRole).toString() == _ref) {
             name = item->text(0);
-            topLevel = item->data(0, Qt::UserRole + 4).toBool();
             highlightModule(item->data(0, Qt::UserRole + 1).toString(),
                             item->data(0, Qt::UserRole + 2).toString());
             break;
         }
     }
-    m_scopeLabel->setText(frameScopeText(name, topLevel));
+    m_scopeLabel->setText(frameScopeText(name));
 }
 
 // selectModule — variables follow the clicked module
@@ -2389,7 +2551,7 @@ void QScriptMain::selectModule(const QString& _ref) {
     m_debugStack->clearSelection();
     highlightModule(QString(), QString());
     QTreeWidgetItem* item = m_debugTree->currentItem();
-    m_scopeLabel->setText(QStringLiteral("作用域: 模块 ") + (item ? item->text(0) : _ref));
+    m_scopeLabel->setText(QStringLiteral("作用域: 模块 [%1]").arg(item ? item->text(0) : _ref));
 }
 
 // highlightModule — mark the module owning the frame: path first, alias second
@@ -2409,14 +2571,14 @@ void QScriptMain::highlightModule(const QString& _source, const QString& _alias)
         QTreeWidgetItem* item = m_debugTree->topLevelItem(i);
         if (!_alias.isEmpty() && !modulePath(item).isEmpty() && item->text(0) == _alias) hit = item;
     }
-    const QColor mark = m_debugTree->palette().color(QPalette::Highlight);
+    const QColor mark = theme::currentTheme().accent;
     for (int i = 0; i < m_debugTree->topLevelItemCount(); ++i) {
         QTreeWidgetItem* item = m_debugTree->topLevelItem(i);
         const bool on = item == hit;
         QFont font = item->font(0);
         font.setBold(on);
         item->setFont(0, font);
-        item->setBackground(0, on ? QBrush(QColor(mark.red(), mark.green(), mark.blue(), 70)) : QBrush());
+        item->setBackground(0, on ? QBrush(QColor(mark.red(), mark.green(), mark.blue(), 60)) : QBrush());
     }
     if (hit) m_debugTree->scrollToItem(hit);
 }

@@ -1,6 +1,7 @@
 #include "ScriptEditor.h"
 
 #include "AsHighlighter.h"
+#include "EditorTheme.h"
 #include "HintProvider.h"
 #include "Icons.h"
 #include "QtCompat.h"
@@ -77,12 +78,12 @@ ScriptEditor::ScriptEditor(QWidget* parent)
       m_highlighter(new AsHighlighter(document())) {
     setViewportMargins(lineNumberAreaWidth(), 0, 0, 0);
 
-    // gruvbox dark editor palette, QSS supplies the chrome
+    const auto& th = theme::currentTheme();
     QPalette pal;
-    pal.setColor(QPalette::Base, QColor(0x28, 0x28, 0x28)); // bg0
-    pal.setColor(QPalette::Text, QColor(0xeb, 0xdb, 0xb2)); // fg1
-    pal.setColor(QPalette::Highlight, QColor(0x50, 0x49, 0x45)); // bg2
-    pal.setColor(QPalette::HighlightedText, QColor(0xfb, 0xf1, 0xc7)); // fg0
+    pal.setColor(QPalette::Base, th.bg0);
+    pal.setColor(QPalette::Text, th.fg1);
+    pal.setColor(QPalette::Highlight, th.selectionBg);
+    pal.setColor(QPalette::HighlightedText, th.selectionFg);
     setPalette(pal);
 
     // selections rebuilt on cursor/scroll: current line, same-word, brackets, find, exec line
@@ -228,7 +229,7 @@ ScriptEditor::ScriptEditor(QWidget* parent)
         const int sz = ef.pointSize() > 0 ? ef.pointSize() : 11;
         const QString ff = ef.family();
 
-        if (const doc::Entry* docEntry = resolveDocEntry(chainText, word)) {
+        if (const doc::Entry* docEntry = resolveDocEntry(chainText, word, c.position())) {
             const QString html = doc::hoverHtml({docEntry}, ff, sz);
             if (!html.isEmpty()) {
                 QToolTip::setFont(ef);
@@ -239,7 +240,7 @@ ScriptEditor::ScriptEditor(QWidget* parent)
 
         QList<CompletionItemData> matches;
         if (!chainText.isEmpty() && m_hints) {
-            for (const auto& cand : m_hints->complete(toPlainText(), m_filePath, chainText, word))
+            for (const auto& cand : m_hints->complete(toPlainText(), m_filePath, chainText, word, c.position()))
                 if (cand.name.compare(word, Qt::CaseInsensitive) == 0) matches.append(cand);
         } else {
             matches = collectMatches(word);
@@ -310,9 +311,23 @@ void ScriptEditor::applySettings() {
     setFont(f);
     m_astView->setFont(f);
     m_popup->setFont(QFont(Settings::editorFont(), Settings::completionFontSize()));
+    m_popup->applyTheme();
     AXC_PLAIN_TEXT_EDIT_SET_TAB_STOP(this, AXC_FONT_METRICS_TEXT_WIDTH(fontMetrics(), QLatin1Char(' ')) * 4);
     m_completeTimer.setInterval(Settings::completionDelay());
+
+    const auto& th = theme::currentTheme();
+    QPalette pal = palette();
+    pal.setColor(QPalette::Base, th.bg0);
+    pal.setColor(QPalette::Text, th.fg1);
+    pal.setColor(QPalette::Highlight, th.selectionBg);
+    pal.setColor(QPalette::HighlightedText, th.selectionFg);
+    setPalette(pal);
+    m_astView->setPalette(pal);
+    if (auto* hl = dynamic_cast<ThemedHighlighter*>(m_highlighter)) hl->reloadTheme();
+    if (auto* hl = dynamic_cast<ThemedHighlighter*>(m_astHl)) hl->reloadTheme();
+    rebuildSelections();
     updateGutter(); // font metrics changed — gutter width must follow
+    if (lineNumberArea) lineNumberArea->update();
 }
 
 int ScriptEditor::lineNumberAreaWidth() const {
@@ -343,9 +358,10 @@ void ScriptEditor::gutterClicked(int _y) {
 }
 
 void ScriptEditor::lineNumberAreaPaintEvent(QPaintEvent* _e) {
+    const auto& th = theme::currentTheme();
     QPainter painter(lineNumberArea);
-    painter.fillRect(_e->rect(), QColor(0x28, 0x28, 0x28)); // bg0
-    painter.setPen(QColor(0x3c, 0x38, 0x36));
+    painter.fillRect(_e->rect(), th.gutterBg);
+    painter.setPen(th.gutterSep);
     const int edge = lineNumberArea->width() - 1;
     painter.drawLine(edge, _e->rect().top(), edge, _e->rect().bottom());
 
@@ -360,7 +376,7 @@ void ScriptEditor::lineNumberAreaPaintEvent(QPaintEvent* _e) {
     while (block.isValid() && top <= _e->rect().bottom()) {
         if (block.isVisible() && bottom >= _e->rect().top()) {
             const int row = blockNumber + 1;
-            painter.setPen(blockNumber == curBlock ? QColor(0xeb, 0xdb, 0xb2) : QColor(0x92, 0x83, 0x74));
+            painter.setPen(blockNumber == curBlock ? th.gutterActiveFg : th.gutterFg);
             painter.drawText(0, top, lineNumberArea->width() - 6, fh, Qt::AlignRight, QString::number(row));
 
             const auto bp = m_breakpoints.constFind(row);
@@ -536,12 +552,13 @@ void ScriptEditor::clearExecutionLine() {
 }
 
 void ScriptEditor::rebuildSelections() {
+    const auto& th = theme::currentTheme();
     QList<QTextEdit::ExtraSelection> sel;
     const QTextCursor tc = textCursor();
 
-    // 1. current line (vim-style), bg1 — painted first (bottom)
+    // 1. current line (vim-style) — painted first (bottom)
     QTextEdit::ExtraSelection cur;
-    cur.format.setBackground(QColor(0x3c, 0x38, 0x36));
+    cur.format.setBackground(th.bg2);
     cur.format.setProperty(QTextFormat::FullWidthSelection, true);
     cur.cursor = tc;
     cur.cursor.clearSelection();
@@ -591,7 +608,7 @@ void ScriptEditor::rebuildSelections() {
                     const int absEnd = absStart + word.size();
                     if (leftOk && rightOk && !(absStart == skipStart && absEnd == skipEnd)) {
                         QTextEdit::ExtraSelection w;
-                        w.format.setBackground(QColor(0x50, 0x49, 0x45));
+                        w.format.setBackground(th.sameWordBg);
                         w.cursor = QTextCursor(document());
                         w.cursor.setPosition(absStart);
                         w.cursor.setPosition(absEnd, QTextCursor::KeepAnchor);
@@ -663,8 +680,8 @@ void ScriptEditor::rebuildSelections() {
             if (found >= 0) {
                 for (int bp : {openPos, found}) {
                     QTextEdit::ExtraSelection br;
-                    br.format.setBackground(QColor(0x83, 0xa5, 0x98, 90));
-                    br.format.setForeground(QColor(0xfb, 0xf1, 0xc7));
+                    br.format.setBackground(th.bracketBg);
+                    br.format.setForeground(th.bracketFg);
                     br.format.setFontWeight(QFont::Bold);
                     br.cursor = QTextCursor(document());
                     br.cursor.setPosition(bp);
@@ -681,10 +698,10 @@ void ScriptEditor::rebuildSelections() {
             const auto& m = m_findMatches[i];
             QTextEdit::ExtraSelection fm;
             if (i == m_findIndex) {
-                fm.format.setBackground(QColor(0xfa, 0xbd, 0x2f, 150));
-                fm.format.setForeground(QColor(0x28, 0x28, 0x28));
+                fm.format.setBackground(th.findCurrentBg);
+                fm.format.setForeground(th.findCurrentFg);
             } else {
-                fm.format.setBackground(QColor(0xfe, 0x80, 0x19, 70));
+                fm.format.setBackground(th.findMatchBg);
             }
             fm.cursor = QTextCursor(document());
             fm.cursor.setPosition(m.first);
@@ -693,11 +710,11 @@ void ScriptEditor::rebuildSelections() {
         }
     }
 
-    // 5. paused statement, gruvbox blue — last = topmost, covers the cursor line
+    // 5. paused statement — last = topmost, covers the cursor line
     if (m_execRow >= 0) {
         QTextEdit::ExtraSelection hit;
-        hit.format.setBackground(QColor(0x83, 0xa5, 0x98, 100)); // muted teal over the line bg
-        hit.format.setForeground(QColor(0xfb, 0xf1, 0xc7));
+        hit.format.setBackground(th.execLineBg);
+        hit.format.setForeground(th.execLineFg);
         hit.format.setProperty(QTextFormat::FullWidthSelection, true);
         hit.cursor = QTextCursor(document()->findBlockByNumber(m_execRow - 1));
         hit.cursor.clearSelection();
@@ -885,7 +902,7 @@ void ScriptEditor::maybeShowCompletion() {
     // L3: string-argument enum completion inside a function call
     const doc::CallContext callCtx = doc::analyzeCallContext(textBeforeCursorWindow(c));
     if (callCtx.valid && callCtx.inString) {
-        if (const doc::Entry* entry = resolveDocEntry(callCtx.chain, callCtx.funcName)) {
+        if (const doc::Entry* entry = resolveDocEntry(callCtx.chain, callCtx.funcName, c.position())) {
             const QList<doc::EnumOption> opts =
                 doc::enumOptionsFor(*entry, callCtx.argIndex, callCtx.stringPrefix);
             if (!opts.isEmpty()) {
@@ -915,10 +932,9 @@ void ScriptEditor::maybeShowCompletion() {
     int start = pos;
     while (start > 0 && isId(line[start - 1])) --start;
 
-    const QString pre = line.left(start);
-    if (pre.count('"') % 2 || pre.count('\'') % 2 || pre.count('`') % 2 ||
-        pre.contains("//") || pre.lastIndexOf("/*") > pre.lastIndexOf("*/")) {
-        hideCompletion(); // inside a string or comment (per-line approximation)
+    const QString fullText = toPlainText();
+    if (hint::isCommentOrStringAt(fullText, c.position())) {
+        hideCompletion();
         return;
     }
 
@@ -929,7 +945,7 @@ void ScriptEditor::maybeShowCompletion() {
         const QString chainText = line.mid(chain, start - 1 - chain);
         if (!chainText.isEmpty() && m_hints) {
             QList<CompletionItemData> cands = m_hints->complete(
-                toPlainText(), m_filePath, chainText, line.mid(start, pos - start));
+                fullText, m_filePath, chainText, line.mid(start, pos - start), c.position());
             if (!cands.isEmpty()) {
                 if (!Settings::completionShowDesc())
                     for (auto& d : cands) d.desc.clear();
@@ -1020,19 +1036,11 @@ void ScriptEditor::insertCompletion(bool _asCall) {
         c.insertText(d.name);
         return;
     }
+    const QChar openBr = d.brackets.size() == 2 ? d.brackets[0] : QLatin1Char('(');
+    const QChar closeBr = d.brackets.size() == 2 ? d.brackets[1] : QLatin1Char(')');
     if (d.params.isEmpty()) { // no-arg function / container literal form
-        QString call;
-        int cursorAt;
-        if (d.name == "vec" || d.name == "lst") {
-            call = d.name + "[]";
-            cursorAt = d.name.size() + 1;
-        } else if (d.name == "map") {
-            call = d.name + "{}";
-            cursorAt = d.name.size() + 1;
-        } else {
-            call = d.name + "()";
-            cursorAt = call.size();
-        }
+        const QString call = d.name + openBr + closeBr;
+        const int cursorAt = openBr == QLatin1Char('(') ? call.size() : d.name.size() + 1;
         const int insPos = c.selectionStart(); // insertText advances the anchor too
         c.insertText(call);
         QTextCursor cur(document());
@@ -1042,7 +1050,7 @@ void ScriptEditor::insertCompletion(bool _asCall) {
     }
     // VSCode-style call snippet: name(p1, p2) with the first placeholder
     // selected; Tab walks the placeholders
-    const QString call = d.name + "(" + d.params.join(", ") + ")";
+    const QString call = d.name + openBr + d.params.join(", ") + closeBr;
     const int insPos = c.selectionStart();
     c.insertText(call);
     m_snippetPos.clear();
@@ -1061,44 +1069,40 @@ void ScriptEditor::insertCompletion(bool _asCall) {
 }
 
 void ScriptEditor::buildStaticItems() {
-    // keyword / literal / builtin words — engine builtin doc from core::document()
-    // (keywords.json), same lists as AsHighlighter (lang.md §2.1-2.2)
-    const alx::json_object& doc = core::document();
-    // name → overloads array (same shape as "functions"); each overload is one
-    // candidate row, literals are entries with an empty array
-    auto addWordList = [this, &doc](const char* _key, CompletionItemData::Kind _k) {
-        if (!doc.contain(_key)) return;
-        const auto& words = doc.value(_key).to<alx::json_object>();
-        for (auto it = words.begin(); it != words.end(); ++it) {
-            const QString name = QString::fromStdString(it.key());
-            const auto& ovs = it.value().to<alx::json_array>();
-            if (ovs.empty()) { // literal: name only
-                m_staticItems.append({name, QString(), QString(), _k, {}, QStringLiteral("base")});
-                continue;
-            }
-            for (const alx::json_value* ov : ovs) {
-                const auto& w = ov->to<alx::json_object>();
-                QStringList params;
-                if (w.contain("params"))
-                    for (const alx::json_value* q : w.value("params").to<alx::json_array>())
-                        params.append(QString::fromStdString(q->to<std::string>()));
-                m_staticItems.append({name,
-                                      w.contain("sig") ? QString::fromStdString(w.value("sig").to<std::string>())
-                                                       : QString(),
-                                      QString(), _k, params, QStringLiteral("base")});
-            }
-        }
-    };
-    addWordList("keywords", CompletionItemData::Keyword);
-    addWordList("literals", CompletionItemData::Literal);
-    addWordList("builtins", CompletionItemData::Builtin);
-
-    // extend functions + define constants — parsed via unified DocModel
+    // Unified base document: keywords + literals + builtins + $defines + $extends via DocModel.
+    m_staticItems.clear();
     m_baseDoc = doc::Document{};
     m_baseDoc.source = QStringLiteral("base");
     m_baseIndex.clear();
-    const QByteArray bytes = QByteArray::fromStdString(alx::json_doc::to_string(doc));
+    m_builtinIndex.clear();
+    const QByteArray bytes = QByteArray::fromStdString(alx::json_doc::to_string(core::document()));
     doc::parseDocumentBytes(bytes, QStringLiteral("$"), m_baseDoc);
+
+    for (const doc::Entry& e : m_baseDoc.keywords) {
+        if (e.forms.isEmpty()) {
+            m_staticItems.append({e.name, {}, {}, CompletionItemData::Keyword, {}, QStringLiteral("base"), false});
+            continue;
+        }
+        for (const doc::KeywordForm& f : e.forms)
+            m_staticItems.append({e.name, f.sig, doc::shortDesc(f.desc), CompletionItemData::Keyword, {}, QStringLiteral("base"), false});
+    }
+    for (const doc::Entry& e : m_baseDoc.literals) {
+        m_staticItems.append({e.name, e.type, doc::shortDesc(e.desc), CompletionItemData::Literal, {}, QStringLiteral("base"), false});
+    }
+    for (int i = 0; i < m_baseDoc.builtins.size(); ++i) {
+        const doc::Entry& e = m_baseDoc.builtins[i];
+        m_builtinIndex.insert(e.name.toLower(), i);
+        if (e.overloads.isEmpty()) {
+            m_staticItems.append({e.name, QStringLiteral("()"), {}, CompletionItemData::Builtin, {}, QStringLiteral("base"), true});
+            continue;
+        }
+        for (const doc::Overload& ov : e.overloads) {
+            QStringList params;
+            for (const doc::Param& p : ov.params) params.append(p.placeholder());
+            m_staticItems.append({e.name, doc::overloadParamsSig(ov, false), doc::shortDesc(ov.desc),
+                                  CompletionItemData::Builtin, params, QStringLiteral("base"), true, ov.brackets});
+        }
+    }
     for (int i = 0; i < m_baseDoc.entries.size(); ++i) {
         const doc::Entry& e = m_baseDoc.entries[i];
         const QString name = e.displayName();
@@ -1116,7 +1120,7 @@ void ScriptEditor::buildStaticItems() {
             QStringList params;
             for (const doc::Param& p : ov.params) params.append(p.placeholder());
             m_staticItems.append({name, doc::overloadParamsSig(ov, false), doc::shortDesc(ov.desc),
-                                  CompletionItemData::Extend, params, QStringLiteral("base"), true});
+                                  CompletionItemData::Extend, params, QStringLiteral("base"), true, ov.brackets});
         }
     }
 }
@@ -1511,15 +1515,18 @@ QList<CompletionItemData> ScriptEditor::collectMatches(const QString& _word) con
     return result;
 }
 
-const doc::Entry* ScriptEditor::resolveDocEntry(const QString& _chain, const QString& _name) const {
+const doc::Entry* ScriptEditor::resolveDocEntry(const QString& _chain, const QString& _name, int _cursorPos) const {
     if (_name.isEmpty()) return nullptr;
     if (!_chain.isEmpty()) {
         if (!m_hints) return nullptr;
-        return m_hints->resolveEntry(toPlainText(), m_filePath, _chain, _name);
+        return m_hints->resolveEntry(toPlainText(), m_filePath, _chain, _name, _cursorPos);
     }
     if (_name.startsWith(QLatin1Char('$'))) {
         const auto it = m_baseIndex.constFind(_name.toLower());
         if (it != m_baseIndex.constEnd()) return &m_baseDoc.entries[it.value()];
+    } else {
+        const auto it = m_builtinIndex.constFind(_name.toLower());
+        if (it != m_builtinIndex.constEnd()) return &m_baseDoc.builtins[it.value()];
     }
     return nullptr;
 }
@@ -1545,7 +1552,7 @@ void ScriptEditor::updateSignatureHelp() {
         return;
     }
     if (m_sigSuppressed) return;
-    const doc::Entry* entry = resolveDocEntry(ctx.chain, ctx.funcName);
+    const doc::Entry* entry = resolveDocEntry(ctx.chain, ctx.funcName, textCursor().position());
     if (!entry || !entry->call) {
         hideSignatureHelp();
         return;

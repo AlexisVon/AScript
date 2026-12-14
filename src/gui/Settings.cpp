@@ -33,6 +33,14 @@ int Settings::editorFontSize() {
     return q().value(QStringLiteral("editor/fontSize"), 9).toInt();
 }
 
+QString Settings::editorTheme() {
+    return q().value(QStringLiteral("editor/theme"), QStringLiteral("gruvbox")).toString();
+}
+
+void Settings::setEditorTheme(const QString& _id) {
+    q().setValue(QStringLiteral("editor/theme"), _id);
+}
+
 int Settings::outputFontSize() {
     return q().value(QStringLiteral("output/fontSize"), 9).toInt();
 }
@@ -246,6 +254,14 @@ void Settings::setRunTrimBytes(alx::uint_64 _bytes) {
 
 void Settings::setRunLogFile(bool _on) {
     q().setValue(QStringLiteral("runner/logFile"), _on);
+}
+
+int Settings::breakpointKeepDays() {
+    return q().value(QStringLiteral("debug/breakpointKeepDays"), 30).toInt();
+}
+
+void Settings::setBreakpointKeepDays(int _days) {
+    q().setValue(QStringLiteral("debug/breakpointKeepDays"), qMax(0, _days));
 }
 
 int Settings::logKeepDays() {

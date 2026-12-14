@@ -1,141 +1,16 @@
 #include "ViewDock.h"
 
+#include "ImageCanvas.h"
+
 #include <QCloseEvent>
 #include <QColor>
-#include <QGraphicsPixmapItem>
-#include <QGraphicsScene>
-#include <QGraphicsView>
 #include <QImage>
 #include <QLabel>
-#include <QMouseEvent>
-#include <QPainter>
 #include <QPlainTextEdit>
-#include <QResizeEvent>
 #include <QStackedWidget>
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QVBoxLayout>
-#include <QWheelEvent>
-
-#include <algorithm>
-#include <cmath>
-#include <functional>
-
-// ImageCanvas — fit-to-window image page; wheel zooms, drag pans, double click refits.
-// The crosshair follows the cursor and reports the image pixel under it.
-class ImageCanvas : public QGraphicsView {
-public:
-    explicit ImageCanvas(QWidget* _parent = nullptr)
-        : QGraphicsView(_parent) {
-        m_scene = new QGraphicsScene(this);
-        setScene(m_scene);
-        m_item = m_scene->addPixmap(QPixmap());
-        setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        setBackgroundBrush(QColor(30, 30, 30));
-        setTransformationAnchor(AnchorUnderMouse);
-        setResizeAnchor(AnchorViewCenter);
-        setDragMode(ScrollHandDrag);
-        setMouseTracking(true);
-    }
-
-    void set_image(const QImage& _image) {
-        m_image = _image;
-        m_item->setPixmap(QPixmap::fromImage(_image));
-        m_scene->setSceneRect(m_item->boundingRect());
-        m_fitted = true;
-        hide_cross();
-        fit();
-    }
-
-    void clear_image() {
-        m_image = QImage();
-        m_item->setPixmap(QPixmap());
-        m_scene->setSceneRect(QRectF());
-        m_fitted = false;
-        hide_cross();
-    }
-
-    // on_cursor — (x, y, color, gray); x < 0 when the cursor left the image
-    std::function<void(int, int, QColor, bool)> on_cursor;
-
-protected:
-    void wheelEvent(QWheelEvent* _ev) override {
-        if (m_item->pixmap().isNull() || _ev->angleDelta().y() == 0) return;
-        const qreal factor = _ev->angleDelta().y() > 0 ? 1.25 : 0.8;
-        const qreal next = transform().m11() * factor;
-        if (next < 0.02 || next > 64) return;
-        scale(factor, factor);
-        m_fitted = false;
-        _ev->accept();
-    }
-
-    void mouseDoubleClickEvent(QMouseEvent* _ev) override {
-        (void) _ev;
-        m_fitted = true;
-        fit();
-    }
-
-    void mouseMoveEvent(QMouseEvent* _ev) override {
-        QGraphicsView::mouseMoveEvent(_ev);
-        if (m_image.isNull()) return;
-        const QPointF scene = mapToScene(_ev->position().toPoint());
-        const QRectF bounds = m_item->boundingRect();
-        if (!bounds.contains(scene)) {
-            hide_cross();
-            return;
-        }
-        const int x = std::clamp(static_cast<int>(std::floor(scene.x())), 0, m_image.width() - 1);
-        const int y = std::clamp(static_cast<int>(std::floor(scene.y())), 0, m_image.height() - 1);
-        m_cursor = QPointF(x + 0.5, y + 0.5);
-        m_cross = true;
-        viewport()->update();
-        if (on_cursor) on_cursor(x, y, m_image.pixelColor(x, y), m_image.isGrayscale());
-    }
-
-    void leaveEvent(QEvent* _ev) override {
-        QGraphicsView::leaveEvent(_ev);
-        hide_cross();
-    }
-
-    void resizeEvent(QResizeEvent* _ev) override {
-        QGraphicsView::resizeEvent(_ev);
-        if (m_fitted && !m_item->pixmap().isNull()) fit();
-    }
-
-    void drawForeground(QPainter* _p, const QRectF& _rect) override {
-        (void) _rect;
-        if (!m_cross) return;
-        const QRectF bounds = m_item->boundingRect();
-        QPen pen(QColor(255, 64, 64, 210));
-        pen.setWidth(1);
-        pen.setCosmetic(true);
-        _p->save();
-        _p->setRenderHint(QPainter::Antialiasing, false);
-        _p->setPen(pen);
-        _p->drawLine(QLineF(bounds.left(), m_cursor.y(), bounds.right(), m_cursor.y()));
-        _p->drawLine(QLineF(m_cursor.x(), bounds.top(), m_cursor.x(), bounds.bottom()));
-        _p->restore();
-    }
-
-private:
-    void fit() {
-        if (!m_item->pixmap().isNull()) fitInView(m_item, Qt::KeepAspectRatio);
-    }
-
-    void hide_cross() {
-        if (!m_cross) return;
-        m_cross = false;
-        viewport()->update();
-        if (on_cursor) on_cursor(-1, -1, QColor(), false);
-    }
-
-    QGraphicsScene* m_scene = nullptr;
-    QGraphicsPixmapItem* m_item = nullptr;
-    QImage m_image;
-    QPointF m_cursor;
-    bool m_fitted = false;
-    bool m_cross = false;
-};
 
 ViewDock::ViewDock(QWidget* _parent)
     : QDockWidget(_parent) {

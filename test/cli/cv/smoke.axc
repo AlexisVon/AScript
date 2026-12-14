@@ -6,10 +6,10 @@ var img = cv.create(64, 48, "8uc3", 0x204060);
 var info = cv.info(img);
 $io_print("created: %1x%2 %3 ch=%4 depth=%5\n", info.width, info.height, info.mat_type, info.channels, info.depth);
 
-cv.rect(img, 4, 4, 20, 10, 0x00FF00, 2);
-cv.circle(img, 40, 24, 10, 0xFFFFFF, -1);
-cv.line(img, 0, 0, 63, 47, 0xFF0000, 1);
-cv.text(img, "cv", 24, 40, 0.5, 0xFFFF00, 1);
+cv.draw.rect(img, 4, 4, 20, 10, 0x00FF00, 2);
+cv.draw.circle(img, 40, 24, 10, 0xFFFFFF, -1);
+cv.draw.line(img, 0, 0, 63, 47, 0xFF0000, 1);
+cv.draw.text(img, "cv", 24, 40, 0.5, 0xFFFF00, 1);
 
 var png = cv.imencode(img, "png", map{"png_compression": 6});
 $io_print("png bytes: %1\n", $bytes_size(png));
@@ -18,50 +18,50 @@ var back = cv.imdecode(png, "color");
 var binfo = cv.info(back);
 $io_print("decoded: %1x%2 %3\n", binfo.width, binfo.height, binfo.mat_type);
 
-var gray = cv.cvt_color(back, "bgr2gray");
+var gray = cv.color.cvt_color(back, "bgr2gray");
 var ginfo = cv.info(gray);
 $io_print("gray: %1\n", ginfo.mat_type);
 
-var resized = cv.resize(gray, 32, 24, "area");
+var resized = cv.geom.resize(gray, 32, 24, "area");
 var rinfo = cv.info(resized);
 $io_print("resized: %1x%2\n", rinfo.width, rinfo.height);
 
-var blurred = cv.gaussian_blur(resized, 3, 1.0);
-var edges = cv.canny(blurred, 50, 150);
+var blurred = cv.filter.gaussian_blur(resized, 3, 1.0);
+var edges = cv.filter.canny(blurred, 50, 150);
 var einfo = cv.info(edges);
 $io_print("edges: %1\n", einfo.mat_type);
 
-var thr = cv.threshold(gray, 128, 255, "binary");
-var parts = cv.split(back);
+var thr = cv.color.threshold(gray, 128, 255, "binary");
+var parts = cv.color.split(back);
 $io_print("split: %1\n", $vec_size(parts));
-var merged = cv.merge(parts);
+var merged = cv.color.merge(parts);
 var minfo = cv.info(merged);
 $io_print("merged: %1\n", minfo.mat_type);
 
-var blended = cv.blend(back, merged, 0.5);
+var blended = cv.arith.blend(back, merged, 0.5);
 var blinfo = cv.info(blended);
 $io_print("blended: %1\n", blinfo.mat_type);
 
-var sobel = cv.sobel(gray, 1, 0);
+var sobel = cv.filter.sobel(gray, 1, 0);
 var sinfo = cv.info(sobel);
 $io_print("sobel: %1\n", sinfo.mat_type);
-var sobel8 = cv.convert(sobel, "8u");
+var sobel8 = cv.color.convert(sobel, "8u");
 var s8info = cv.info(sobel8);
 $io_print("sobel8: %1\n", s8info.mat_type);
 
-var rot = cv.rotate(back, 90);
+var rot = cv.geom.rotate(back, 90);
 var rotinfo = cv.info(rot);
 $io_print("rot: %1x%2\n", rotinfo.width, rotinfo.height);
 
-var crop = cv.crop(back, 0, 0, 16, 16);
+var crop = cv.geom.crop(back, 0, 0, 16, 16);
 var cinfo = cv.info(crop);
 $io_print("crop: %1x%2\n", cinfo.width, cinfo.height);
 
-var tr = cv.transpose(back);
+var tr = cv.geom.transpose(back);
 var trinfo = cv.info(tr);
 $io_print("transpose: %1x%2\n", trinfo.width, trinfo.height);
 
-var fl = cv.flip(back, "both");
+var fl = cv.geom.flip(back, "both");
 $io_print("flip ok\n");
 
 cv.imwrite("/tmp/axc_cv_out.png", back);
@@ -73,36 +73,36 @@ var chans = [cv.create(4, 4, "8u"), cv.create(4, 4, "8u"), cv.create(4, 4, "8u")
              cv.create(4, 4, "8u"), cv.create(4, 4, "8u"), cv.create(4, 4, "8u"),
              cv.create(4, 4, "8u"), cv.create(4, 4, "8u"), cv.create(4, 4, "8u"),
              cv.create(4, 4, "8u")];
-var m10 = cv.merge(chans);
+var m10 = cv.color.merge(chans);
 var m10i = cv.info(m10);
 $io_print("merge10: %1 ch=%2\n", m10i.mat_type, m10i.channels);
-var c10 = cv.convert(m10, "16uc10");
+var c10 = cv.color.convert(m10, "16uc10");
 var c10i = cv.info(c10);
 $io_print("convert10: %1\n", c10i.mat_type);
 
-var er = cv.erode(gray, 3, 1);
-var di = cv.dilate(gray, 3, 1);
-var op = cv.morphology(gray, "open", 3, 1);
-var bl = cv.blur(gray, 3);
-var bl_rect = cv.blur(gray, [5, 1]);
-var gb_rect = cv.gaussian_blur(gray, [5, 3], [1.5, 0.5]);
-var gb_zero = cv.gaussian_blur(gray, [0, 3], [1.2, 0.0]);
-var er_rect = cv.erode(gray, [1, 5], 2, "cross");
-var di_ell = cv.dilate(gray, [5, 3], 1, "ellipse");
+var er = cv.morph.erode(gray, 3, 1);
+var di = cv.morph.dilate(gray, 3, 1);
+var op = cv.morph.morphology(gray, "open", 3, 1);
+var bl = cv.filter.blur(gray, 3);
+var bl_rect = cv.filter.blur(gray, [5, 1]);
+var gb_rect = cv.filter.gaussian_blur(gray, [5, 3], [1.5, 0.5]);
+var gb_zero = cv.filter.gaussian_blur(gray, [0, 3], [1.2, 0.0]);
+var er_rect = cv.morph.erode(gray, [1, 5], 2, "cross");
+var di_ell = cv.morph.dilate(gray, [5, 3], 1, "ellipse");
 var custom_k = cv.create(5, 3, "8u", 0xFFFFFF);
-var op_custom = cv.morphology(gray, "close", custom_k, 1);
-var med = cv.median_blur(gray, 3);
-var bil = cv.bilateral(back, 5, 50, 50);
-var lap = cv.laplacian(gray, 1);
+var op_custom = cv.morph.morphology(gray, "close", custom_k, 1);
+var med = cv.filter.median_blur(gray, 3);
+var bil = cv.filter.bilateral(back, 5, 50, 50);
+var lap = cv.filter.laplacian(gray, 1);
 $io_print("filters ok\n");
 
-var add = cv.add(back, back);
-var sub = cv.subtract(back, back);
-var ad = cv.absdiff(back, back);
-var an = cv.bitwise_and(back, back);
-var orr = cv.bitwise_or(back, back);
-var xo = cv.bitwise_xor(back, back);
-var nt = cv.bitwise_not(back);
+var add = cv.arith.add(back, back);
+var sub = cv.arith.subtract(back, back);
+var ad = cv.arith.absdiff(back, back);
+var an = cv.arith.bitwise_and(back, back);
+var orr = cv.arith.bitwise_or(back, back);
+var xo = cv.arith.bitwise_xor(back, back);
+var nt = cv.arith.bitwise_not(back);
 var cl = cv.clone(back);
 $io_print("arith ok\n");
 
@@ -150,8 +150,8 @@ var oob_crop_rot = cv.inv_map_point(cr_tr, 0, 0);
 var oob_fwd = cv.map_point(cr_tr, 10, 10);
 $io_print("oob: inv=%1 fwd=%2\n", oob_crop_rot == null, oob_fwd == null);
 
-// arbitrary top-level rotate + get_pixel / set_pixel
-var arb = cv.rotate(back, 30, 0x204060, "linear");
+// arbitrary geom rotate + get_pixel / set_pixel
+var arb = cv.geom.rotate(back, 30, 0x204060, "linear");
 var arb_info = cv.info(arb);
 $io_print("arb_rot: %1x%2\n", arb_info.width, arb_info.height);
 
@@ -167,3 +167,112 @@ $io_print("px3: %1,%2,%3\n", v3[0], v3[1], v3[2]);
 var pxf = cv.create(4, 4, "32f");
 cv.set_pixel(pxf, 0, 0, 1.5);
 $io_print("pxf: %1\n", cv.get_pixel(pxf, 0, 0));
+
+// Phase 1: fill_poly, polylines, blobs, contours, min_area_rect
+var mask = cv.create(64, 64, "8u", 0x000000);
+cv.draw.fill_poly(mask, [[4, 4], [14, 4], [14, 14], [4, 14]], 0xFFFFFF);
+cv.draw.fill_poly(mask, [[[30, 20], [50, 20], [50, 40], [30, 40]]], 0xFFFFFF);
+
+var bl_no_lbl = cv.shape.blobs(mask);
+var bl_res = cv.shape.blobs(mask, 8, true);
+var lbl_info = cv.info(bl_res.labels);
+$io_print("blobs: count=%1 has_lbl=%2 lbl=%3 area0=%4\n",
+    bl_res.count, $map_has(bl_no_lbl, "labels"), lbl_info.mat_type, bl_res.items[0].area);
+
+var ct_res = cv.shape.contours(mask, "external", "simple");
+$io_print("contours: n=%1 h=%2\n", $vec_size(ct_res.contours), $vec_size(ct_res.hierarchy));
+
+var mrect = cv.shape.min_area_rect(ct_res.contours[0]);
+$io_print("min_area_rect: pts=%1 w=%2 h=%3\n",
+    $vec_size(mrect.points), $math_round(mrect.width), $math_round(mrect.height));
+
+var canvas = cv.create(64, 64, "8uc3", 0x000000);
+cv.draw.polylines(canvas, mrect.points, true, 0x00FF00, 1);
+cv.draw.polylines(canvas, [[[0, 0], [10, 10]], [[20, 0], [30, 10]]], false, 0xFF0000, 2);
+$io_print("poly_draw: px=%1\n", cv.get_pixel(canvas, 0, 0)[2]);
+
+// Phase 2: in_range, adaptive_threshold, fit_line
+var ir1 = cv.color.in_range(px1, 150, 220);
+var ir3 = cv.color.in_range(px3, [5, 15, 25], [15, 25, 35]);
+$io_print("in_range: p1=%1,%2 p3=%3,%4\n",
+    cv.get_pixel(ir1, 2, 3), cv.get_pixel(ir1, 0, 0),
+    cv.get_pixel(ir3, 1, 2), cv.get_pixel(ir3, 0, 0));
+
+var athr = cv.color.adaptive_threshold(gray, 255, 5, 2, "gaussian", "binary");
+var athr_m = cv.color.adaptive_threshold(gray, 255, 5, 2, "mean", "binary_inv");
+var ai1 = cv.info(athr);
+var ai2 = cv.info(athr_m);
+$io_print("adaptive_thr: %1 %2\n", ai1.mat_type, ai2.mat_type);
+
+var line = cv.shape.fit_line([[0, 0], [10, 10], [20, 20], [30, 30]], "l2");
+var slope_ok = $math_abs($math_abs(line.vx) - $math_abs(line.vy)) < 0.01;
+$io_print("fit_line: ok=%1 deg=%2\n", slope_ok, $math_round($math_abs(line.angle)));
+
+// Phase 3: approx_poly, min_enclosing_circle, fit_ellipse, match_template
+var sq8 = [[0, 0], [5, 0], [10, 0], [10, 5], [10, 10], [5, 10], [0, 10], [0, 5]];
+var ap = cv.shape.approx_poly(sq8, 1.0, true);
+$io_print("approx_poly: n=%1\n", $vec_size(ap));
+
+var mc = cv.shape.min_enclosing_circle([[0, 0], [10, 0], [10, 10], [0, 10]]);
+$io_print("min_circle: c=%1,%2 r=%3\n", $math_round(mc.cx), $math_round(mc.cy), $math_round(mc.radius));
+
+var epts = [[20, 10], [27, 13], [30, 20], [27, 27], [20, 30], [13, 27], [10, 20], [13, 13]];
+var el = cv.shape.fit_ellipse(epts);
+$io_print("fit_ellipse: c=%1,%2 sz=%3x%4\n",
+    $math_round(el.cx), $math_round(el.cy), $math_round(el.width), $math_round(el.height));
+
+var templ = cv.geom.crop(back, 10, 8, 16, 12);
+var mt1 = cv.shape.match_template(back, templ, "ccoeff_normed", true);
+var hm_info = cv.info(mt1.heatmap);
+var mt2 = cv.shape.match_template(back, templ, "sqdiff_normed", false);
+$io_print("match_template: pos=%1,%2 hm=%3 sq=%4,%5 has_hm=%6\n",
+    mt1.best_x, mt1.best_y, hm_info.mat_type,
+    mt2.best_x, mt2.best_y, $map_has(mt2, "heatmap"));
+
+// Phase 4: clahe, warp_perspective, xform.perspective + post-commit apply
+var cl8 = cv.color.clahe(gray);
+var cl8g = cv.color.clahe(gray, 3.0, [4, 8]);
+var g16 = cv.color.convert(gray, "16u", 256.0);
+var cl16 = cv.color.clahe(g16, 2.0, 4);
+var cl8i = cv.info(cl8);
+var cl8gi = cv.info(cl8g);
+var cl16i = cv.info(cl16);
+$io_print("clahe: %1 %2 %3\n", cl8i.mat_type, cl8gi.mat_type, cl16i.mat_type);
+
+var psrc = [[10, 10], [50, 14], [46, 40], [14, 36]];
+var pdst = [[0, 0], [39, 0], [39, 29], [0, 29]];
+var wp = cv.geom.warp_perspective(back, psrc, pdst, 40, 30, 0x000000, "linear");
+var wpi = cv.info(wp);
+$io_print("warp_perspective: %1x%2\n", wpi.width, wpi.height);
+
+var pf_src = cv.create(64, 48, "8u", 0x000000);
+cv.draw.fill_poly(pf_src, psrc, 0xFFFFFF);
+cv.xform("pf", pf_src);
+cv.pf.perspective(psrc, pdst, 40, 30, 0x000000, "linear");
+cv.pf.resize(80, 60, "linear");
+var pf_out = cv.pf.commit();
+var pf_app = cv.pf.apply(pf_src);
+var pf_tr = cv.pf.trace();
+remove cv.pf;
+
+var pf_fwd = cv.map_point(pf_tr, 10, 10);
+var pf_inv = cv.inv_map_point(pf_tr, pf_fwd[0], pf_fwd[1]);
+var pf_oi = cv.info(pf_out);
+var pf_ai = cv.info(pf_app);
+$io_print("xform_persp: %1x%2 app=%3x%4 px=%5,%6 inv=%7,%8\n",
+    pf_oi.width, pf_oi.height, pf_ai.width, pf_ai.height,
+    cv.get_pixel(pf_out, 40, 30), cv.get_pixel(pf_app, 40, 30),
+    $math_round(pf_inv[0]), $math_round(pf_inv[1]));
+
+// perspective -> commit -> crop -> commit -> apply + oob trace
+cv.xform("pf2", pf_src);
+cv.pf2.perspective(psrc, pdst, 40, 30, 0x000000, "linear");
+var pf2_c1 = cv.pf2.commit();
+cv.pf2.crop(10, 5, 20, 20);
+var pf2_c2 = cv.pf2.commit();
+var pf2_app = cv.pf2.apply(pf_src);
+var pf2_tr = cv.pf2.trace();
+remove cv.pf2;
+var pf2_oob = cv.map_point(pf2_tr, 0, 0);
+$io_print("xform_persp_chain: px=%1,%2 oob=%3\n",
+    cv.get_pixel(pf2_c2, 10, 10), cv.get_pixel(pf2_app, 10, 10), pf2_oob == null);

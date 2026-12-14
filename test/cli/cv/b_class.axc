@@ -1,0 +1,181 @@
+link "cv.so" as cv;
+
+def assert_eq(name, got, expect) {
+    if (got != expect) {
+        $io_print("FAIL %1: got=%2 expect=%3\n", name, got, expect);
+        throw "assert_eq failed: " + name;
+    }
+}
+
+def assert_true(name, cond) {
+    if (!cond) {
+        $io_print("FAIL %1: condition false\n", name);
+        throw "assert_true failed: " + name;
+    }
+}
+
+def assert_near(name, got, expect, eps) {
+    var d = got - expect;
+    if (d < 0) d = -d;
+    if (d > eps) {
+        $io_print("FAIL %1: got=%2 expect=%3 eps=%4\n", name, got, expect, eps);
+        throw "assert_near failed: " + name;
+    }
+}
+
+// --- 1. photo: inpaint & denoise_nlm ---
+var canvas = cv.create(60, 60, "8u", 0xFFFFFF);
+cv.draw.line(canvas, 10, 30, 50, 30, 0x000000, 3);
+var imask = cv.create(60, 60, "8u", 0x000000);
+cv.draw.line(imask, 10, 30, 50, 30, 0xFFFFFF, 5);
+var restored = cv.filter.inpaint(canvas, imask, 3.0, "telea");
+assert_true("inpaint_restored", cv.get_pixel(restored, 30, 30) > 240);
+
+var noisy = cv.create(40, 40, "8uc3", 0x808080);
+cv.set_pixel(noisy, 20, 20, [255, 255, 255]);
+var den = cv.filter.denoise_nlm(noisy, 10.0, 10.0, 5, 11);
+var di = cv.info(den);
+assert_eq("nlm_type", di.mat_type, "8uc3");
+$io_print("photo_b: ok\n");
+
+// --- 2. features2d: orb / akaze / sift / match ---
+var tex = cv.create(160, 160, "8u", 0x000000);
+var r = 0;
+while (r < 6) {
+    var c = 0;
+    while (c < 6) {
+        if ((r + c) % 2 == 0) {
+            cv.draw.rect(tex, 16 + c * 20, 16 + r * 20, 18, 18, 0xFFFFFF, -1);
+        }
+        c = c + 1;
+    }
+    r = r + 1;
+}
+cv.draw.circle(tex, 80, 80, 15, 0x808080, -1);
+
+var orb1 = cv.feat.orb(tex, 200);
+assert_true("orb_kps", $vec_size(orb1.keypoints) > 10);
+var m_orb = cv.feat.match(orb1.descriptors, orb1.descriptors, 0.75, true);
+assert_true("orb_self_match", $vec_size(m_orb) > 10);
+assert_near("orb_self_dist", m_orb[0].distance, 0.0, 1e-6);
+
+var ak1 = cv.feat.akaze(tex, 0.0005);
+assert_true("akaze_kps", $vec_size(ak1.keypoints) > 5);
+var m_ak = cv.feat.match(ak1.descriptors, ak1.descriptors, 0.8, false);
+assert_true("akaze_match", $vec_size(m_ak) > 0);
+
+var sf1 = cv.feat.sift(tex, 100);
+assert_true("sift_kps", $vec_size(sf1.keypoints) > 10);
+var m_sf = cv.feat.match(sf1.descriptors, sf1.descriptors, 0.75, false);
+assert_true("sift_match", $vec_size(m_sf) > 5);
+assert_near("sift_self_dist", m_sf[0].distance, 0.0, 1e-4);
+$io_print("feat_b: ok\n");
+
+// --- 3. calib3d: chessboard, circles_grid, rodrigues, project_points, solve_pnp, calibrate, undistort, homography, affine ---
+var cb = cv.create(240, 200, "8u", 0xFFFFFF);
+r = 0;
+while (r < 5) {
+    var c = 0;
+    while (c < 6) {
+        if ((r + c) % 2 == 0) {
+            cv.draw.rect(cb, 30 + c * 30, 25 + r * 30, 30, 30, 0x000000, -1);
+        }
+        c = c + 1;
+    }
+    r = r + 1;
+}
+var cbr = cv.calib.find_chessboard(cb, 5, 4, true);
+assert_true("chessboard_found", cbr.found);
+assert_eq("chessboard_cnt", $vec_size(cbr.corners), 20);
+
+var cg = cv.create(320, 260, "8u", 0xFFFFFF);
+r = 0;
+while (r < 4) {
+    var c = 0;
+    while (c < 5) {
+        cv.draw.circle(cg, 50 + c * 50, 50 + r * 50, 10, 0x000000, -1);
+        c = c + 1;
+    }
+    r = r + 1;
+}
+var cgr = cv.calib.find_circles_grid(cg, 5, 4, true);
+assert_true("circles_found", cgr.found);
+assert_eq("circles_cnt", $vec_size(cgr.centers), 20);
+
+var rv0 = [0.1, -0.2, 0.3];
+var R = cv.calib.rodrigues(rv0);
+var rv1 = cv.calib.rodrigues(R);
+assert_near("rod_0", rv1[0], rv0[0], 1e-6);
+assert_near("rod_1", rv1[1], rv0[1], 1e-6);
+assert_near("rod_2", rv1[2], rv0[2], 1e-6);
+
+var K = [[500.0, 0.0, 320.0], [0.0, 500.0, 240.0], [0.0, 0.0, 1.0]];
+var dist0 = [0.0, 0.0, 0.0, 0.0, 0.0];
+var obj = [];
+r = 0;
+while (r < 3) {
+    var c = 0;
+    while (c < 4) {
+        $vec_insert(obj, $vec_size(obj), [c * 1.0, r * 1.0, 0.0]);
+        c = c + 1;
+    }
+    r = r + 1;
+}
+var tv0 = [-1.5, -1.0, 10.0];
+var proj = cv.calib.project_points(obj, rv0, tv0, K, dist0);
+assert_eq("proj_len", $vec_size(proj), 12);
+
+var pnp = cv.calib.solve_pnp(obj, proj, K, dist0, false, "iterative");
+assert_true("pnp_ok", pnp.ok);
+assert_near("pnp_tz", pnp.tvec[2], 10.0, 1e-3);
+
+// Calibrate using 3 synthetic views
+var proj2 = cv.calib.project_points(obj, [-0.15, 0.25, -0.1], [-1.0, -1.2, 12.0], K, dist0);
+var proj3 = cv.calib.project_points(obj, [0.2, 0.15, 0.2], [-2.0, -0.5, 9.0], K, dist0);
+var cal = cv.calib.calibrate([obj, obj, obj], [proj, proj2, proj3], 640, 480);
+assert_true("cal_rms", cal.rms < 1.0);
+assert_near("cal_fx", cal.K[0][0], 500.0, 5.0);
+
+// Undistort + init_undistort_map + remap + undistort_points
+var und = cv.calib.undistort(cb, K, dist0);
+var ui = cv.info(und);
+assert_eq("und_w", ui.width, 240);
+var umap = cv.calib.init_undistort_map(K, dist0, 240, 200);
+var und_rem = cv.geom.remap(cb, umap.map_x, umap.map_y);
+assert_eq("und_rem_px", cv.get_pixel(und_rem, 40, 40), cv.get_pixel(cb, 40, 40));
+var upts = cv.calib.undistort_points([[320.0, 240.0]], K, [-0.1, 0.01, 0.0, 0.0, 0.0]);
+assert_near("und_pt_cx", upts[0][0], 320.0, 1e-3);
+
+// Homography + warp_perspective(H) + xform.perspective(H) + estimate_affine
+var h_src = [[0, 0], [50, 0], [50, 50], [0, 50], [25, 25]];
+var h_dst = [[10, 5], [60, 5], [60, 55], [10, 55], [35, 30]];
+var hres = cv.calib.find_homography(h_src, h_dst, "ransac", 2.0);
+assert_true("homog_ok", hres.ok);
+assert_eq("homog_inliers", hres.inlier_count, 5);
+var wp_src = cv.create(80, 80, "8u", 0x000000);
+cv.set_pixel(wp_src, 20, 20, 222);
+var wp_out = cv.geom.warp_perspective(wp_src, hres.H, 80, 80, 0, "nearest");
+assert_eq("wp_H_px", cv.get_pixel(wp_out, 30, 25), 222);
+cv.xform("xh", wp_src);
+cv.xh.perspective(hres.H, 80, 80, 0, "nearest");
+var xh_out = cv.xh.commit();
+assert_eq("xform_H_px", cv.get_pixel(xh_out, 30, 25), 222);
+remove cv.xh;
+
+var af_res = cv.calib.estimate_affine(h_src, h_dst, "partial", 2.0);
+assert_true("est_aff_ok", af_res.ok);
+assert_near("est_aff_tx", af_res.matrix[2], 10.0, 1e-4);
+$io_print("calib_b: ok\n");
+
+// --- 4. objdetect: aruco_generate + aruco_detect + qr_detect + barcode_detect ---
+var marker = cv.code.aruco_generate(7, 100, "4x4_50", 1);
+var marker_pad = cv.geom.copy_make_border(marker, 25, 25, 25, 25, "constant", 0xFFFFFF);
+var dets = cv.code.aruco_detect(marker_pad, "4x4_50");
+assert_eq("aruco_cnt", $vec_size(dets), 1);
+assert_eq("aruco_id", dets[0].id, 7);
+assert_eq("aruco_corners", $vec_size(dets[0].corners), 4);
+
+var blank = cv.create(64, 64, "8u", 0xFFFFFF);
+assert_eq("qr_blank", $vec_size(cv.code.qr_detect(blank)), 0);
+assert_eq("bar_blank", $vec_size(cv.code.barcode_detect(blank)), 0);
+$io_print("code_b: ok\n");

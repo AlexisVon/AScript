@@ -75,6 +75,8 @@ namespace axc_cv {
         void rotate(double _angle_deg, int _interp, const cv::Scalar& _fill);
         void flip(int _flip_code);
         void transpose();
+        void affine(const cv::Matx33d& _M, const cv::Size& _size, int _interp, const cv::Scalar& _fill);
+        void perspective(const cv::Matx33d& _H, const cv::Size& _size, int _interp, const cv::Scalar& _fill);
 
         // Materialize pending transforms into internal cache and return an isolated cv::Mat.
         cv::Mat commit();
@@ -83,7 +85,8 @@ namespace axc_cv {
         void reset(cv::Mat _mat);
         void reset_coord();
 
-        static cv::Mat rotate_mat(const cv::Mat& _src, double _angle_deg, int _interp, const cv::Scalar& _fill);
+        static cv::Mat rotate_mat(const cv::Mat& _src, double _angle_deg, int _interp, const cv::Scalar& _fill,
+                                  int _border = cv::BORDER_CONSTANT);
 
     private:
         cv::Mat render_pending() const;

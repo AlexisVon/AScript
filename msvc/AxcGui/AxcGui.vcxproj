@@ -28,7 +28,10 @@
     <ClCompile Include="..\..\src\gui\PropsPanel.cpp" />
     <ClCompile Include="..\..\src\gui\EmbedWidget.cpp" />
     <ClCompile Include="..\..\src\gui\UiTerminal.cpp" />
+    <ClCompile Include="..\..\src\gui\ShellConsole.cpp" />
     <ClCompile Include="..\..\src\gui\EngineObject.cpp" />
+    <ClCompile Include="..\..\src\gui\ImageCanvas.cpp" />
+    <ClCompile Include="..\..\src\gui\ImageViewTab.cpp" />
     <ClCompile Include="..\..\src\gui\ViewDock.cpp" />
     <ClCompile Include="..\..\src\gui\PerfChart.cpp" />
     <ClCompile Include="..\..\src\gui\BreakpointStore.cpp" />
@@ -65,7 +68,9 @@
     <QtMoc Include="..\..\src\gui\PropsPanel.h" />
     <QtMoc Include="..\..\src\gui\EmbedWidget.h" />
     <QtMoc Include="..\..\src\gui\UiTerminal.h" />
+    <QtMoc Include="..\..\src\gui\ShellConsole.h" />
     <QtMoc Include="..\..\src\gui\EngineObject.h" />
+    <QtMoc Include="..\..\src\gui\ImageViewTab.h" />
     <QtMoc Include="..\..\src\gui\ViewDock.h" />
     <QtMoc Include="..\..\src\gui\PerfChart.h" />
     <QtMoc Include="..\..\src\gui\debug\RunnerProcess.h" />
@@ -79,6 +84,7 @@
   <ItemGroup>
     <ClInclude Include="..\..\src\gui\gui.h" />
     <ClInclude Include="..\..\src\gui\Icons.h" />
+    <ClInclude Include="..\..\src\gui\ImageCanvas.h" />
     <ClInclude Include="..\..\src\gui\BreakpointStore.h" />
     <ClInclude Include="..\..\src\gui\HintProvider.h" />
     <ClInclude Include="..\..\src\proto\message.h" />

@@ -44,7 +44,7 @@ namespace core {
         }
 
         static void ext_insert(alx::script::fwrap& fw) {
-            auto& m = as_map(fw[0], "map_insert map");
+            auto& m = as_map(fw.ref(0, "map_insert map: expected a variable"), "map_insert map");
             const auto& k = as_str(fw[1], "map_insert key");
             if (fw.size() < 3)
                 throw alx::script::script_exception{alx::script::error_type::ArgError,
@@ -54,19 +54,20 @@ namespace core {
         }
 
         static void ext_remove(alx::script::fwrap& fw) {
-            auto& m = as_map(fw[0], "map_remove map");
+            auto& m = as_map(fw.ref(0, "map_remove map: expected a variable"), "map_remove map");
             const auto& k = as_str(fw[1], "map_remove key");
             if (m.contain(k)) m.erase(k);
             fw.freturn();
         }
 
         static void ext_merge(alx::script::fwrap& fw) {
-            auto& m = as_map(fw[0], "map_merge map");
+            auto& slot = fw.ref(0, "map_merge map: expected a variable");
+            auto& m = as_map(slot, "map_merge map");
             alx::variant& other = fw[1];
             if (!other.is<alx::varmap>())
                 throw alx::script::script_exception{alx::script::error_type::TypeError,
                                                     "map_merge other: expected map"};
-            if (&other == &fw[0]) fw.freturn(); // self-merge is a no-op
+            if (&other == &slot) fw.freturn(); // self-merge is a no-op
             const auto& s = other.to<alx::varmap>();
             for (auto it = s.begin(); it != s.end(); ++it) m[it.key()] = it.value();
             fw.freturn();

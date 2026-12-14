@@ -22,13 +22,82 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import md2js
 
 
-def compact_json(content):
-    """Remove whitespace from JSON, preserving string content."""
-    try:
-        obj = json.loads(content)
-        return json.dumps(obj, separators=(',', ':'), ensure_ascii=False)
-    except json.JSONDecodeError:
-        return content.strip()
+def validate_hint_doc(obj, source):
+    """Validate hint JSON against doc/hint-contract.md (skips non-hint files like cli/*.json)."""
+    if not isinstance(obj, dict):
+        return
+    hint_keys = {'keywords', 'literals', 'builtins', 'functions', 'defines',
+                 'variables', 'areas', 'prototypes', 'search_paths'}
+    if not (set(obj.keys()) & hint_keys):
+        return
+
+    def fail(msg):
+        raise ValueError(f'{source}: {msg}')
+
+    def check_overloads(section, mapping):
+        if not isinstance(mapping, dict):
+            fail(f'{section} must be an object')
+        for fn, ovs in mapping.items():
+            if not isinstance(ovs, list):
+                fail(f'{section}.{fn} must be an array')
+            for i, ov in enumerate(ovs):
+                if not isinstance(ov, dict):
+                    fail(f'{section}.{fn}[{i}] must be an object')
+                if 'brackets' in ov and ov['brackets'] not in ('()', '[]', '{}'):
+                    fail(f'{section}.{fn}[{i}].brackets must be (), [] or {{}}')
+                if 'param' in ov:
+                    if not isinstance(ov['param'], list):
+                        fail(f'{section}.{fn}[{i}].param must be an array')
+                    for j, p in enumerate(ov['param']):
+                        if not isinstance(p, dict) or not isinstance(p.get('key'), str) or not p['key']:
+                            fail(f'{section}.{fn}[{i}].param[{j}].key must be a non-empty string')
+                if 'spawn' in ov:
+                    sp = ov['spawn']
+                    if (not isinstance(sp, dict) or not isinstance(sp.get('proto'), str)
+                            or not sp['proto'] or not isinstance(sp.get('arg'), int) or sp['arg'] < 0):
+                        fail(f'{section}.{fn}[{i}].spawn must be {{"proto": str, "arg": int>=0}}')
+
+    def check_area_map(section, mapping):
+        if not isinstance(mapping, dict):
+            fail(f'{section} must be an object')
+        for name, area in mapping.items():
+            if not isinstance(area, dict):
+                fail(f'{section}.{name} must be an object')
+            if 'desc' in area and not isinstance(area['desc'], str):
+                fail(f'{section}.{name}.desc must be a string')
+            if 'functions' in area:
+                check_overloads(f'{section}.{name}.functions', area['functions'])
+
+    if 'keywords' in obj:
+        if not isinstance(obj['keywords'], dict):
+            fail('keywords must be an object')
+        for kw, forms in obj['keywords'].items():
+            if not isinstance(forms, list):
+                fail(f'keywords.{kw} must be an array')
+            for i, f in enumerate(forms):
+                if not isinstance(f, dict) or not isinstance(f.get('sig'), str):
+                    fail(f'keywords.{kw}[{i}].sig must be a string')
+    if 'literals' in obj:
+        if not isinstance(obj['literals'], dict):
+            fail('literals must be an object')
+        for lit, val in obj['literals'].items():
+            if not isinstance(val, dict):
+                fail(f'literals.{lit} must be an object')
+    if 'builtins' in obj:
+        check_overloads('builtins', obj['builtins'])
+    if 'functions' in obj:
+        check_overloads('functions', obj['functions'])
+    if 'areas' in obj:
+        check_area_map('areas', obj['areas'])
+    if 'prototypes' in obj:
+        check_area_map('prototypes', obj['prototypes'])
+
+
+def compact_json(content, source='<json>'):
+    """Validate and remove whitespace from JSON, preserving string content."""
+    obj = json.loads(content)
+    validate_hint_doc(obj, source)
+    return json.dumps(obj, separators=(',', ':'), ensure_ascii=False)
 
 
 def sanitize_var_name(name):
@@ -80,7 +149,11 @@ def main():
                 print(e, file=sys.stderr)
                 sys.exit(1)
         else:
-            compacted = compact_json(content)
+            try:
+                compacted = compact_json(content, source=path)
+            except (json.JSONDecodeError, ValueError) as e:
+                print(e, file=sys.stderr)
+                sys.exit(1)
 
         if key in seen:
             print(f"Duplicate resource key: {key}", file=sys.stderr)

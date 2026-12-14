@@ -114,7 +114,7 @@ private:
     // hover tooltip & signature help — unified on DocModel
     void hideHoverTooltip();
     QList<CompletionItemData> collectMatches(const QString& _word) const;
-    const doc::Entry* resolveDocEntry(const QString& _chain, const QString& _name) const;
+    const doc::Entry* resolveDocEntry(const QString& _chain, const QString& _name, int _cursorPos = -1) const;
     QString textBeforeCursorWindow(const QTextCursor& _c, int _maxChars = 2000) const;
     void updateSignatureHelp();
     void hideSignatureHelp();
@@ -142,6 +142,7 @@ private:
     QList<CompletionItemData> m_staticItems; // extend/define/keyword/builtin/literal candidates
     doc::Document m_baseDoc; // parsed core::document() shared by hover / signature help / enum completion
     QHash<QString, int> m_baseIndex; // lowercase "$name" -> index in m_baseDoc.entries
+    QHash<QString, int> m_builtinIndex; // lowercase "name" -> index in m_baseDoc.builtins
     HintProvider* m_hints = nullptr;
     QString m_filePath; // current document path; empty = untitled
     // user-level candidates (user defs, variables, custom word lists) are a

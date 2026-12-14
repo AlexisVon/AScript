@@ -15,31 +15,31 @@ try {
 }
 
 try {
-    cv.crop(img, 0, 0, 100, 100);
+    cv.geom.crop(img, 0, 0, 100, 100);
 } catch (e) {
     $io_print("crop: %1\n", e.what);
 }
 
 try {
-    cv.merge(vec[]);
+    cv.color.merge(vec[]);
 } catch (e) {
     $io_print("merge: %1\n", e.what);
 }
 
 try {
-    cv.resize(img, 0, 0);
+    cv.geom.resize(img, 0, 0);
 } catch (e) {
     $io_print("resize: %1\n", e.what);
 }
 
 try {
-    cv.cvt_color(img, "nope");
+    cv.color.cvt_color(img, "nope");
 } catch (e) {
     $io_print("cvt_color: %1\n", e.what);
 }
 
 try {
-    cv.threshold(img, 1, 2, "nope");
+    cv.color.threshold(img, 1, 2, "nope");
 } catch (e) {
     $io_print("threshold: %1\n", e.what);
 }
@@ -51,44 +51,44 @@ try {
 }
 
 try {
-    cv.convert(img, "8uc1");
+    cv.color.convert(img, "8uc1");
 } catch (e) {
     $io_print("convert: %1\n", e.what);
 }
 
 try {
-    cv.blur(img, [3]);
+    cv.filter.blur(img, [3]);
 } catch (e) {
     $io_print("blur_vec: %1\n", e.what);
 }
 
 try {
-    cv.gaussian_blur(img, [4, 3], 1.0);
+    cv.filter.gaussian_blur(img, [4, 3], 1.0);
 } catch (e) {
     $io_print("gblur_even: %1\n", e.what);
 }
 
 try {
-    cv.gaussian_blur(img, [3, 0], [0.0, 0.0]);
+    cv.filter.gaussian_blur(img, [3, 0], [0.0, 0.0]);
 } catch (e) {
     $io_print("gblur_zero: %1\n", e.what);
 }
 
 try {
-    cv.erode(img, [3, 1], 0);
+    cv.morph.erode(img, [3, 1], 0);
 } catch (e) {
     $io_print("erode_iter: %1\n", e.what);
 }
 
 try {
-    cv.erode(img, [3, 1], 1, "triangle");
+    cv.morph.erode(img, [3, 1], 1, "triangle");
 } catch (e) {
     $io_print("erode_shape: %1\n", e.what);
 }
 
 try {
     var k = cv.create(3, 3, "8u", 0xFFFFFF);
-    cv.dilate(img, k, 1, "rect");
+    cv.morph.dilate(img, k, 1, "rect");
 } catch (e) {
     $io_print("dilate_custom_shape: %1\n", e.what);
 }
@@ -109,4 +109,392 @@ try {
     cv.map_point(img, 0, 0);
 } catch (e) {
     $io_print("map_point_type: %1\n", e.what);
+}
+
+try {
+    cv.xform("draw", img);
+} catch (e) {
+    $io_print("xform_static_area: %1\n", e.what);
+}
+
+try {
+    cv.xform("imread", img);
+} catch (e) {
+    $io_print("xform_top_fn: %1\n", e.what);
+}
+
+cv.xform("dup", img);
+try {
+    cv.xform("dup", img);
+} catch (e) {
+    $io_print("xform_dup: %1\n", e.what);
+}
+remove cv.dup;
+
+try {
+    cv.shape.blobs(img);
+} catch (e) {
+    $io_print("blobs_cn: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.shape.blobs(g, 6);
+} catch (e) {
+    $io_print("blobs_conn: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.shape.contours(g, "bad_mode");
+} catch (e) {
+    $io_print("contours_mode: %1\n", e.what);
+}
+
+try {
+    cv.shape.min_area_rect([[0, 0], [1, 1]]);
+} catch (e) {
+    $io_print("min_area_rect_pts: %1\n", e.what);
+}
+
+try {
+    cv.draw.polylines(img, [], true, 0xFFFFFF);
+} catch (e) {
+    $io_print("polylines_empty: %1\n", e.what);
+}
+
+try {
+    cv.draw.polylines(img, [[0, 0], [5, 5]], false, 0xFFFFFF, 0);
+} catch (e) {
+    $io_print("polylines_thick: %1\n", e.what);
+}
+
+try {
+    cv.draw.fill_poly(img, [[0, 0], [5, 5]], 0xFFFFFF);
+} catch (e) {
+    $io_print("fill_poly_pts: %1\n", e.what);
+}
+
+try {
+    cv.color.in_range(img, [0, 0], [255, 255]);
+} catch (e) {
+    $io_print("in_range_cn: %1\n", e.what);
+}
+
+try {
+    cv.color.adaptive_threshold(img, 255, 5, 2);
+} catch (e) {
+    $io_print("athr_cn: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.adaptive_threshold(g, 255, 4, 2);
+} catch (e) {
+    $io_print("athr_even: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.adaptive_threshold(g, 255, 5, 2, "bad");
+} catch (e) {
+    $io_print("athr_method: %1\n", e.what);
+}
+
+try {
+    cv.shape.fit_line([[0, 0]]);
+} catch (e) {
+    $io_print("fit_line_pts: %1\n", e.what);
+}
+
+try {
+    cv.shape.fit_line([[0, 0], [1, 1]], "bad_dist");
+} catch (e) {
+    $io_print("fit_line_dist: %1\n", e.what);
+}
+
+try {
+    cv.shape.approx_poly([[0, 0], [10, 0], [10, 10]], -1.0);
+} catch (e) {
+    $io_print("approx_neg_eps: %1\n", e.what);
+}
+
+try {
+    cv.shape.min_enclosing_circle([]);
+} catch (e) {
+    $io_print("min_circle_empty: %1\n", e.what);
+}
+
+try {
+    cv.shape.fit_ellipse([[0, 0], [10, 0], [10, 10], [0, 10]]);
+} catch (e) {
+    $io_print("fit_ellipse_pts: %1\n", e.what);
+}
+
+try {
+    var big = cv.create(16, 16, "8uc3");
+    cv.shape.match_template(img, big);
+} catch (e) {
+    $io_print("match_size: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(4, 4, "8u");
+    cv.shape.match_template(img, g);
+} catch (e) {
+    $io_print("match_type: %1\n", e.what);
+}
+
+try {
+    var t = cv.create(4, 4, "8uc3");
+    cv.shape.match_template(img, t, "bad_method");
+} catch (e) {
+    $io_print("match_method: %1\n", e.what);
+}
+
+try {
+    cv.color.clahe(img);
+} catch (e) {
+    $io_print("clahe_cn: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.clahe(g, 0);
+} catch (e) {
+    $io_print("clahe_clip: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.clahe(g, 2.0, [4, 0]);
+} catch (e) {
+    $io_print("clahe_grid: %1\n", e.what);
+}
+
+try {
+    cv.geom.warp_perspective(img, [[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 0], [1, 1], [0, 1]], 8, 8);
+} catch (e) {
+    $io_print("persp_3pts: %1\n", e.what);
+}
+
+try {
+    cv.geom.warp_perspective(img, [[0, 0], [1, 0], [2, 0], [3, 0]], [[0, 0], [7, 0], [7, 7], [0, 7]], 8, 8);
+} catch (e) {
+    $io_print("persp_collinear: %1\n", e.what);
+}
+
+try {
+    cv.geom.warp_perspective(img, [[0, 0], [1, 0], [1, 1], [0, 1], [2, 2]], [[0, 0], [7, 0], [7, 7], [0, 7]], 8, 8);
+} catch (e) {
+    $io_print("persp_5pts: %1\n", e.what);
+}
+
+try {
+    cv.shape.fit_line([[0, 0], [10, 10]], "l2", -1.0);
+} catch (e) {
+    $io_print("fit_line_neg_param: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.adaptive_threshold(g, 255, 1, 2);
+} catch (e) {
+    $io_print("athr_b1: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.adaptive_threshold(g, 255, 5, 2, "gaussian", "bad_type");
+} catch (e) {
+    $io_print("athr_type: %1\n", e.what);
+}
+
+try {
+    var g16 = cv.create(8, 8, "16u");
+    var t16 = cv.create(4, 4, "16u");
+    cv.shape.match_template(g16, t16);
+} catch (e) {
+    $io_print("match_depth: %1\n", e.what);
+}
+
+try {
+    var m5 = cv.create(4, 4, "8uc5");
+    cv.color.in_range(m5, [0, 0, 0, 0, 0], [1, 1, 1, 1, 1]);
+} catch (e) {
+    $io_print("in_range_5ch: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.clahe(g, 2.0, [4.5, 4]);
+} catch (e) {
+    $io_print("clahe_grid_type: %1\n", e.what);
+}
+
+try {
+    cv.xform("stat", img);
+} catch (e) {
+    $io_print("xform_stat_area: %1\n", e.what);
+}
+
+try {
+    cv.stat.min_max_loc(img);
+} catch (e) {
+    $io_print("mml_cn: %1\n", e.what);
+}
+
+try {
+    cv.stat.count_nonzero(img);
+} catch (e) {
+    $io_print("cnz_cn: %1\n", e.what);
+}
+
+try {
+    cv.stat.find_nonzero(img);
+} catch (e) {
+    $io_print("fnz_cn: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    var m_bad = cv.create(4, 4, "8u");
+    cv.stat.mean_std(g, m_bad);
+} catch (e) {
+    $io_print("mean_std_mask_sz: %1\n", e.what);
+}
+
+try {
+    cv.stat.compare_hist([1, 2], [1, 2, 3]);
+} catch (e) {
+    $io_print("cmp_hist_len: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.stat.reduce(g, 2);
+} catch (e) {
+    $io_print("reduce_dim: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.stat.find_peaks(g, 10, 0);
+} catch (e) {
+    $io_print("peaks_dist: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.arith.magnitude(g, g);
+} catch (e) {
+    $io_print("mag_depth: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.arith.compare(g, 1, "bad_op");
+} catch (e) {
+    $io_print("cmp_op: %1\n", e.what);
+}
+
+try {
+    cv.shape.contour_area([[0, 0], [1, 1]]);
+} catch (e) {
+    $io_print("carea_pts: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.shape.blobs(g, 8, false, 10, 5);
+} catch (e) {
+    $io_print("blobs_area_range: %1\n", e.what);
+}
+
+try {
+    cv.filter.sobel(img, 1, 1, "scharr");
+} catch (e) {
+    $io_print("sobel_scharr_order: %1\n", e.what);
+}
+
+try {
+    cv.geom.rotate(img, 30, 0x000000, "linear", "bad_border");
+} catch (e) {
+    $io_print("rotate_border: %1\n", e.what);
+}
+
+try {
+    cv.xform("feat", img);
+} catch (e) {
+    $io_print("xform_feat_area: %1\n", e.what);
+}
+
+try {
+    cv.geom.get_affine_transform([[0, 0], [1, 1], [2, 2]], [[0, 0], [1, 0], [0, 1]]);
+} catch (e) {
+    $io_print("affine_collinear: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.shape.hough_circles(g, "gradient_alt", 1.5, 10, 100, 1.5);
+} catch (e) {
+    $io_print("hough_alt_p2: %1\n", e.what);
+}
+
+try {
+    var g = cv.create(8, 8, "8u");
+    cv.color.lut(g, [0, 1, 2]);
+} catch (e) {
+    $io_print("lut_len: %1\n", e.what);
+}
+
+try {
+    cv.filter.pyr_down(img, 0, 0, "constant");
+} catch (e) {
+    $io_print("pyr_border: %1\n", e.what);
+}
+
+try {
+    cv.morph.watershed(img, img);
+} catch (e) {
+    $io_print("ws_markers: %1\n", e.what);
+}
+
+try {
+    var a = cv.create(8, 8, "8u");
+    var b = cv.create(10, 10, "8u");
+    cv.feat.phase_correlate(a, b);
+} catch (e) {
+    $io_print("pc_size: %1\n", e.what);
+}
+
+try {
+    cv.xform("calib", img);
+} catch (e) {
+    $io_print("xform_calib_area: %1\n", e.what);
+}
+
+try {
+    cv.xform("code", img);
+} catch (e) {
+    $io_print("xform_code_area: %1\n", e.what);
+}
+
+try {
+    cv.filter.denoise_nlm(img, 3.0, 3.0, 6, 21);
+} catch (e) {
+    $io_print("nlm_even_win: %1\n", e.what);
+}
+
+try {
+    cv.code.aruco_generate(999, 64, "4x4_50");
+} catch (e) {
+    $io_print("aruco_id_oob: %1\n", e.what);
+}
+
+try {
+    cv.calib.rodrigues([1.0, 2.0]);
+} catch (e) {
+    $io_print("rod_len: %1\n", e.what);
 }

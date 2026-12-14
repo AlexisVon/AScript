@@ -1,0 +1,257 @@
+link "cv.so" as cv;
+
+def assert_eq(name, got, expect) {
+    if (got != expect) {
+        $io_print("FAIL %1: got=%2 expect=%3\n", name, got, expect);
+        throw "assert_eq failed: " + name;
+    }
+}
+
+def assert_near(name, got, expect, eps) {
+    var d = got - expect;
+    if (d < 0) d = -d;
+    if (d > eps) {
+        $io_print("FAIL %1: got=%2 expect=%3 eps=%4\n", name, got, expect, eps);
+        throw "assert_near failed: " + name;
+    }
+}
+
+// --- 1. cv.stat ---
+var g = cv.create(10, 10, "8u", 0x000000);
+cv.draw.rect(g, 2, 2, 4, 5, 0xFFFFFF, -1); // 4x5 = 20 pixels = 255
+var mask = cv.create(10, 10, "8u", 0x000000);
+cv.draw.rect(mask, 2, 2, 4, 5, 0xFFFFFF, -1);
+
+var ms_all = cv.stat.mean_std(g);
+assert_near("mean_all", ms_all.mean[0], 51.0, 1e-6);
+assert_near("std_all", ms_all.std[0], 102.0, 1e-6);
+var ms_roi = cv.stat.mean_std(g, mask);
+assert_near("mean_roi", ms_roi.mean[0], 255.0, 1e-6);
+assert_near("std_roi", ms_roi.std[0], 0.0, 1e-6);
+$io_print("stat_mean_std: ok\n");
+
+var mm_img = cv.create(8, 8, "8u", 0x000000);
+cv.set_pixel(mm_img, 1, 2, 5);
+cv.set_pixel(mm_img, 6, 4, 240);
+var mm = cv.stat.min_max_loc(mm_img);
+assert_near("mm_min", mm.min_val, 0.0, 1e-6);
+assert_near("mm_max", mm.max_val, 240.0, 1e-6);
+assert_eq("mm_max_x", mm.max_loc[0], 6);
+assert_eq("mm_max_y", mm.max_loc[1], 4);
+var mm_m = cv.create(8, 8, "8u", 0x000000);
+cv.set_pixel(mm_m, 1, 2, 255);
+cv.set_pixel(mm_m, 6, 4, 255);
+var mm2 = cv.stat.min_max_loc(mm_img, mm_m);
+assert_near("mm2_min", mm2.min_val, 5.0, 1e-6);
+assert_eq("mm2_min_x", mm2.min_loc[0], 1);
+$io_print("stat_min_max_loc: ok\n");
+
+assert_eq("count_nz", cv.stat.count_nonzero(g), 20);
+var nz_pts = cv.stat.find_nonzero(g);
+assert_eq("find_nz_len", $vec_size(nz_pts), 20);
+assert_eq("find_nz_first_x", nz_pts[0][0], 2);
+assert_eq("find_nz_first_y", nz_pts[0][1], 2);
+$io_print("stat_nonzero: ok\n");
+
+var h1 = cv.stat.hist(g, 4, [0, 256], 0);
+assert_eq("hist_len", $vec_size(h1), 4);
+assert_near("hist_b0", h1[0], 80.0, 1e-6);
+assert_near("hist_b3", h1[3], 20.0, 1e-6);
+var h_roi = cv.stat.hist(g, 4, [0, 256], 0, mask);
+assert_near("hist_roi_b0", h_roi[0], 0.0, 1e-6);
+assert_near("hist_roi_b3", h_roi[3], 20.0, 1e-6);
+var corr_same = cv.stat.compare_hist(h1, h1, "correl");
+var bhatt_same = cv.stat.compare_hist(h1, h1, "bhattacharyya");
+assert_near("cmp_correl", corr_same, 1.0, 1e-6);
+assert_near("cmp_bhatt", bhatt_same, 0.0, 1e-6);
+$io_print("stat_hist: ok\n");
+
+var red0 = cv.stat.reduce(g, 0, "sum", "32s"); // 1x10
+var red1 = cv.stat.reduce(g, 1, "avg", "32f"); // 10x1
+var ri0 = cv.info(red0);
+var ri1 = cv.info(red1);
+assert_eq("red0_w", ri0.width, 10);
+assert_eq("red0_h", ri0.height, 1);
+assert_eq("red0_v", cv.get_pixel(red0, 2, 0), 5 * 255);
+assert_eq("red1_w", ri1.width, 1);
+assert_eq("red1_h", ri1.height, 10);
+assert_near("red1_v", cv.get_pixel(red1, 0, 2), 4.0 * 255.0 / 10.0, 1e-4);
+$io_print("stat_reduce: ok\n");
+
+var hm = cv.create(20, 20, "32f", 0x000000);
+cv.set_pixel(hm, 3, 4, 0.95);
+cv.set_pixel(hm, 4, 4, 0.85); // within min_dist=3 of (3,4), suppressed
+cv.set_pixel(hm, 15, 12, 0.90);
+cv.set_pixel(hm, 10, 10, 0.50); // below thresh=0.7
+var peaks = cv.stat.find_peaks(hm, 0.7, 3, 0, "max");
+assert_eq("peaks_n", $vec_size(peaks), 2);
+var pk0 = peaks[0];
+var pk1 = peaks[1];
+assert_eq("peak0_x", pk0.x, 3);
+assert_eq("peak0_y", pk0.y, 4);
+assert_near("peak0_s", pk0.score, 0.95, 1e-5);
+assert_eq("peak1_x", pk1.x, 15);
+var peaks_top1 = cv.stat.find_peaks(hm, 0.7, 3, 1, "max");
+assert_eq("peaks_top1", $vec_size(peaks_top1), 1);
+
+var hm_min = cv.create(12, 12, "32f", 0x000000);
+hm_min = cv.arith.add(hm_min, 1.0);
+cv.set_pixel(hm_min, 2, 3, 0.05);
+cv.set_pixel(hm_min, 9, 8, 0.12);
+var min_peaks = cv.stat.find_peaks(hm_min, 0.2, 3, 0, "min");
+assert_eq("min_peaks_n", $vec_size(min_peaks), 2);
+var mpk0 = min_peaks[0];
+assert_eq("min_peak0_x", mpk0.x, 2);
+$io_print("stat_find_peaks: ok\n");
+
+// --- 2. cv.arith new + enhanced ---
+var f_a = cv.create(4, 4, "32f", 0x000000);
+f_a = cv.arith.add(f_a, 10.0);
+var f_bg = cv.create(4, 4, "32f", 0x000000);
+f_bg = cv.arith.add(f_bg, 2.0);
+var f_div = cv.arith.divide(f_a, f_bg, 4.0); // 10 / 2 * 4 = 20
+var f_mul = cv.arith.multiply(f_div, 0.5);   // 10
+assert_near("arith_div", cv.get_pixel(f_div, 0, 0), 20.0, 1e-5);
+assert_near("arith_mul", cv.get_pixel(f_mul, 0, 0), 10.0, 1e-5);
+
+var s16 = cv.create(4, 4, "16s", 0x000000);
+cv.set_pixel(s16, 0, 0, -40);
+cv.set_pixel(s16, 1, 0, 30);
+var u8_abs = cv.arith.convert_abs(s16, 2.0, 0.0);
+assert_eq("convert_abs_neg", cv.get_pixel(u8_abs, 0, 0), 80);
+assert_eq("convert_abs_pos", cv.get_pixel(u8_abs, 1, 0), 60);
+
+var gx = cv.create(4, 4, "32f", 0x000000);
+var gy = cv.create(4, 4, "32f", 0x000000);
+gx = cv.arith.add(gx, 3.0);
+gy = cv.arith.add(gy, 4.0);
+var mag = cv.arith.magnitude(gx, gy);
+var ph_deg = cv.arith.phase(gx, gy, true);
+assert_near("magnitude_345", cv.get_pixel(mag, 0, 0), 5.0, 1e-5);
+assert_near("phase_deg", cv.get_pixel(ph_deg, 0, 0), 53.1301, 1e-2);
+
+var raw_norm = cv.create(4, 1, "32f", 0x000000);
+cv.set_pixel(raw_norm, 0, 0, 10.0);
+cv.set_pixel(raw_norm, 1, 0, 12.0);
+cv.set_pixel(raw_norm, 2, 0, 18.0);
+cv.set_pixel(raw_norm, 3, 0, 20.0);
+var normed = cv.arith.normalize(raw_norm, 0.0, 100.0, "minmax", "32f");
+assert_near("norm_lo", cv.get_pixel(normed, 0, 0), 0.0, 1e-5);
+assert_near("norm_hi", cv.get_pixel(normed, 3, 0), 100.0, 1e-5);
+
+var mn = cv.arith.min(f_a, 6.0);
+var mx = cv.arith.max(f_a, 15.0);
+assert_near("arith_min", cv.get_pixel(mn, 0, 0), 6.0, 1e-5);
+assert_near("arith_max", cv.get_pixel(mx, 0, 0), 15.0, 1e-5);
+
+var base = cv.create(6, 6, "8u", 0x000000);
+var src_fill = cv.create(6, 6, "8u", 0x000000);
+src_fill = cv.arith.add(src_fill, 99);
+var cmask = cv.create(6, 6, "8u", 0x000000);
+cv.draw.rect(cmask, 1, 1, 2, 2, 0xFFFFFF, -1);
+var cp_img = cv.arith.copy_masked(base, src_fill, cmask);
+var cp_val = cv.arith.copy_masked(base, 77, cmask);
+assert_eq("cp_img_in", cv.get_pixel(cp_img, 1, 1), 99);
+assert_eq("cp_img_out", cv.get_pixel(cp_img, 0, 0), 0);
+assert_eq("cp_val_in", cv.get_pixel(cp_val, 2, 2), 77);
+assert_eq("cp_base_pure", cv.get_pixel(base, 1, 1), 0);
+
+// scalar + mask on add/subtract/bitwise
+var added_m = cv.arith.add(base, 50, cmask);
+assert_eq("add_mask_in", cv.get_pixel(added_m, 1, 1), 50);
+assert_eq("add_mask_out", cv.get_pixel(added_m, 0, 0), 0);
+var bnot_m = cv.arith.bitwise_not(base, cmask);
+assert_eq("bnot_mask_in", cv.get_pixel(bnot_m, 1, 1), 255);
+assert_eq("bnot_mask_out", cv.get_pixel(bnot_m, 0, 0), 0);
+
+// blobs(with_labels=true) + compare + mean_std workflow
+var bin = cv.create(20, 20, "8u", 0x000000);
+cv.draw.rect(bin, 1, 1, 2, 2, 0xFFFFFF, -1);   // area 4
+cv.draw.rect(bin, 10, 10, 5, 5, 0xFFFFFF, -1); // area 25
+var bl_filt = cv.shape.blobs(bin, 8, true, 10, 0);
+assert_eq("blobs_min_area_count", bl_filt.count, 1);
+var bl_item0 = bl_filt.items[0];
+var lbl_id = bl_item0.label;
+var lbl_mask = cv.arith.compare(bl_filt.labels, lbl_id, "eq");
+assert_eq("cmp_label_area", cv.stat.count_nonzero(lbl_mask), 25);
+$io_print("arith_and_blobs_loop: ok\n");
+
+// --- 3. cv.shape new + cv.draw.contours ---
+var sq = [[10, 10], [30, 10], [30, 30], [10, 30]];
+assert_near("contour_area", cv.shape.contour_area(sq), 400.0, 1e-6);
+assert_near("arc_length", cv.shape.arc_length(sq, true), 80.0, 1e-6);
+var br = cv.shape.bounding_rect(sq);
+assert_eq("br_x", br.x, 10);
+assert_eq("br_w", br.width, 21);
+
+var hull_pts = cv.shape.convex_hull(sq, true);
+assert_eq("hull_pts", $vec_size(hull_pts), 4);
+var hull_idx = cv.shape.convex_hull(sq, false);
+assert_eq("hull_idx", $vec_size(hull_idx), 4);
+
+// concave notch polygon: top-middle indented inward by 10 px
+var notch = [[0, 0], [10, 0], [15, 10], [20, 0], [30, 0], [30, 30], [0, 30]];
+var defs = cv.shape.convexity_defects(notch);
+assert_eq("defects_n", $vec_size(defs), 1);
+var d0 = defs[0];
+assert_near("defect_depth", d0.depth, 10.0, 1e-2);
+assert_eq("defect_far_x", d0.far[0], 15);
+assert_eq("defect_far_y", d0.far[1], 10);
+
+var mo = cv.shape.moments(sq);
+assert_near("mo_m00", mo.m00, 400.0, 1e-6);
+assert_near("mo_cx", mo.cx, 20.0, 1e-6);
+assert_near("mo_cy", mo.cy, 20.0, 1e-6);
+assert_eq("mo_hu_len", $vec_size(mo.hu), 7);
+var mo_img = cv.shape.moments(g, true);
+assert_near("mo_img_m00", mo_img.m00, 20.0, 1e-6);
+
+assert_near("ppt_in", cv.shape.point_polygon_test(sq, [20, 20], false), 1.0, 1e-6);
+assert_near("ppt_on", cv.shape.point_polygon_test(sq, [10, 20], false), 0.0, 1e-6);
+assert_near("ppt_out", cv.shape.point_polygon_test(sq, [5, 20], false), -1.0, 1e-6);
+assert_near("ppt_dist", cv.shape.point_polygon_test(sq, [5, 20], true), -5.0, 1e-5);
+
+var canvas = cv.create(50, 50, "8u", 0x000000);
+cv.draw.contours(canvas, [sq], -1, 0xFFFFFF, -1);
+assert_eq("draw_contours_px", cv.get_pixel(canvas, 20, 20), 255);
+assert_eq("draw_contours_out", cv.get_pixel(canvas, 5, 5), 0);
+$io_print("shape_and_draw_contours: ok\n");
+
+// --- 4. Remaining compatible enhancements ---
+var thr_src = cv.create(20, 10, "8u", 0x000000);
+cv.draw.rect(thr_src, 10, 0, 10, 10, 0xFFFFFF, -1);
+var thr_res = cv.color.threshold(thr_src, 0, 255, "otsu", true);
+var thr_info = cv.info(thr_res.image);
+assert_eq("thr_has_img", thr_info.width, 20);
+assert_near("thr_val", thr_res.thresh, 0.0, 1.0);
+
+var tm_img = cv.create(24, 24, "8u", 0x000000);
+cv.draw.rect(tm_img, 8, 6, 6, 6, 0xFFFFFF, -1);
+var tm_tpl = cv.create(6, 6, "8u", 0xFFFFFF);
+var tm_msk = cv.create(6, 6, "8u", 0xFFFFFF);
+var tm_res = cv.shape.match_template(tm_img, tm_tpl, "sqdiff", false, tm_msk);
+assert_eq("tm_mask_x", tm_res.best_x, 8);
+assert_eq("tm_mask_y", tm_res.best_y, 6);
+
+var hm_k = cv.create(3, 3, "8s", 0x000000);
+cv.set_pixel(hm_k, 1, 1, 1);
+var hm_in = cv.create(7, 7, "8u", 0x000000);
+cv.set_pixel(hm_in, 3, 3, 255);
+var hm_out = cv.morph.morphology(hm_in, "hitmiss", hm_k, 1, null, "replicate");
+assert_eq("hitmiss_px", cv.get_pixel(hm_out, 3, 3), 255);
+
+var sch = cv.filter.sobel(thr_src, 1, 0, "scharr");
+var sch_info = cv.info(sch);
+assert_eq("scharr_type", sch_info.mat_type, "16sc1");
+var can_l2 = cv.filter.canny(thr_src, 50, 150, 3, true);
+var can_info = cv.info(can_l2);
+assert_eq("canny_l2_type", can_info.mat_type, "8uc1");
+
+var solid = cv.create(20, 20, "8u", 0xFFFFFF);
+var rot_rep = cv.geom.rotate(solid, 45, 0x000000, "linear", "replicate");
+assert_eq("rot_replicate_corner", cv.get_pixel(rot_rep, 0, 0), 255);
+var wp_rep = cv.geom.warp_perspective(solid, [[0, 0], [19, 0], [19, 19], [0, 19]],
+                                      [[5, 5], [15, 5], [15, 15], [5, 15]], 20, 20,
+                                      0x000000, "linear", "replicate");
+assert_eq("wp_replicate_corner", cv.get_pixel(wp_rep, 0, 0), 255);
+$io_print("compat_enhancements: ok\n");

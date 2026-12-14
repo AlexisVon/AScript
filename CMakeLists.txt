@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(AScript VERSION 1.1.2 LANGUAGES CXX)
+project(AScript VERSION 1.2.0 LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
 # Compiler / standard
@@ -77,6 +77,7 @@ add_library(axc-core SHARED
     src/core/core.cpp
     src/core/extend.cpp
     src/core/inspect.cpp
+    src/core/meta.cpp
     src/core/project.cpp
     # generated
     src/core/res.cpp
@@ -116,8 +117,8 @@ target_link_libraries(axc-core
 set_target_properties(axc-core PROPERTIES
     SOVERSION 2 # ax_config layout changed (name/out) — forces a loud relink
     VERSION 2.0.0
-    BUILD_RPATH "$ORIGIN"
-    INSTALL_RPATH "$ORIGIN"
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH "$ORIGIN;$ORIGIN/alxlib"
 )
 
 # ---------------------------------------------------------------------------
@@ -135,6 +136,7 @@ if(BUILD_CLI)
             src/core/core.cpp
             src/core/extend.cpp
             src/core/inspect.cpp
+            src/core/meta.cpp
             src/core/project.cpp
             src/core/res.cpp
             src/core/impl/global.cpp
@@ -174,13 +176,13 @@ if(BUILD_CLI)
             ${ALXLIB_LIB}/libalxbase.a
         )
         set_target_properties(axc-cli PROPERTIES
-            BUILD_RPATH ""
+            BUILD_WITH_INSTALL_RPATH TRUE
             INSTALL_RPATH ""
         )
     else()
         target_link_libraries(axc-cli PRIVATE axc-core)
         set_target_properties(axc-cli PROPERTIES
-            BUILD_RPATH "$ORIGIN;$ORIGIN/alxlib"
+            BUILD_WITH_INSTALL_RPATH TRUE
             INSTALL_RPATH "$ORIGIN;$ORIGIN/alxlib"
         )
     endif()
@@ -212,7 +214,7 @@ if(BUILD_RUNNER)
     target_link_libraries(axc-runner PRIVATE axc-core ${ALXLIB_RUNTIME}/libalxcomm.so)
 
     set_target_properties(axc-runner PROPERTIES
-        BUILD_RPATH "$ORIGIN;$ORIGIN/alxlib"
+        BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN;$ORIGIN/alxlib"
     )
 endif()
@@ -236,7 +238,7 @@ if(BUILD_REPLAY)
     target_link_libraries(axc-replay PRIVATE axc-core ${ALXLIB_RUNTIME}/libalxcomm.so)
 
     set_target_properties(axc-replay PROPERTIES
-        BUILD_RPATH "$ORIGIN;$ORIGIN/alxlib"
+        BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN;$ORIGIN/alxlib"
     )
 endif()
@@ -245,7 +247,7 @@ endif()
 # axc-gui (Qt6)
 # ---------------------------------------------------------------------------
 if(BUILD_GUI)
-    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Svg)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets Svg)
     set(CMAKE_AUTOMOC ON)
     set(CMAKE_AUTOUIC ON)
     set(CMAKE_AUTORCC ON)
@@ -260,16 +262,21 @@ if(BUILD_GUI)
         src/gui/WelcomePage.cpp
         src/gui/ScriptEditor.cpp
         src/gui/EditorArea.cpp
+        src/gui/EditorTheme.cpp
         src/gui/AsHighlighter.cpp
         src/gui/CompletionPopup.cpp
         src/gui/DocModel.cpp
+        src/gui/HintLexer.cpp
         src/gui/HintProvider.cpp
         src/gui/FileTreeDock.cpp
         src/gui/SearchPanel.cpp
         src/gui/PropsPanel.cpp
         src/gui/EmbedWidget.cpp
         src/gui/UiTerminal.cpp
+        src/gui/ShellConsole.cpp
         src/gui/EngineObject.cpp
+        src/gui/ImageCanvas.cpp
+        src/gui/ImageViewTab.cpp
         src/gui/ViewDock.cpp
         src/gui/PerfChart.cpp
         src/gui/BreakpointStore.cpp
@@ -302,7 +309,7 @@ if(BUILD_GUI)
     )
 
     set_target_properties(axc-gui PROPERTIES
-        BUILD_RPATH "$ORIGIN;$ORIGIN/alxlib"
+        BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN;$ORIGIN/alxlib"
     )
 endif()
@@ -312,7 +319,7 @@ endif()
 # ---------------------------------------------------------------------------
 option(BUILD_GUI_TESTS "Build the Qt-core session test" OFF)
 if(BUILD_GUI_TESTS)
-    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui)
 
     add_executable(axc-gui-test
         test/gui/session_test.cpp
@@ -344,13 +351,14 @@ if(BUILD_GUI_TESTS)
     )
 
     set_target_properties(axc-gui-test PROPERTIES
-        BUILD_RPATH "$ORIGIN;$ORIGIN/alxlib"
+        BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN;$ORIGIN/alxlib"
     )
 
     add_executable(axc-hint-test
         test/gui/hint_test.cpp
         src/gui/DocModel.cpp
+        src/gui/HintLexer.cpp
         src/gui/HintProvider.cpp
     )
 
@@ -367,7 +375,7 @@ if(BUILD_GUI_TESTS)
     )
 
     set_target_properties(axc-hint-test PROPERTIES
-        BUILD_RPATH "$ORIGIN;$ORIGIN/alxlib"
+        BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN;$ORIGIN/alxlib"
     )
 endif()
@@ -402,6 +410,24 @@ endif()
 # ---------------------------------------------------------------------------
 # Link libraries
 # ---------------------------------------------------------------------------
+function(axc_embed_meta target hint_json)
+    set(out_cpp "${CMAKE_CURRENT_BINARY_DIR}/${target}_meta.cpp")
+    add_custom_command(
+        OUTPUT "${out_cpp}"
+        COMMAND python3 "${CMAKE_SOURCE_DIR}/tools/pack_meta.py"
+                --cpp "${out_cpp}"
+                --hint "${hint_json}"
+                ${ARGN}
+        DEPENDS "${CMAKE_SOURCE_DIR}/tools/pack_meta.py"
+                "${CMAKE_SOURCE_DIR}/tools/gen_res.py"
+                "${CMAKE_SOURCE_DIR}/tools/md2js.py"
+                "${hint_json}"
+                ${ARGN}
+        COMMENT "Embedding metadata into ${target}"
+    )
+    target_sources(${target} PRIVATE "${out_cpp}")
+endfunction()
+
 if(BUILD_LINKS)
     set(LINK_OUTPUT_DIR ${CMAKE_SOURCE_DIR}/bin/links)
     file(MAKE_DIRECTORY ${LINK_OUTPUT_DIR})

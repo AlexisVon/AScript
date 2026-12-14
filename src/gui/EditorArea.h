@@ -29,6 +29,7 @@ public:
     bool closeDocument(int _index) { return closeTab(_index); } // close via the files dock
 
     ScriptEditor* openFile(const QString& _path); // reuse open tab, else create
+    bool openImage(const QString& _path); // read-only image viewer tab; reuse open tab
     ScriptEditor* newDocument();
     ScriptEditor* currentEditor() const; // nullptr on a read-only tab
     // read-only viewer tab (.axp texts); _kind picks the highlighter
@@ -77,17 +78,17 @@ private:
     bool closeTab(int _index); // dirty confirmation; false = cancelled
 
     struct Doc {
-        QPlainTextEdit* editor; // ScriptEditor (editable) or read-only view
-        QString path; // save path (empty = untitled)
+        QWidget* widget; // ScriptEditor, read-only QPlainTextEdit, or ImageViewTab
+        QString path; // save/file path (empty = untitled)
         QString filePath; // full path for readonly tabs (.axp), used by sync
         bool dirty = false;
     };
-    Doc& docOf(QPlainTextEdit* _editor);
+    Doc& docOf(QWidget* _widget);
     bool writeDoc(Doc& _doc, ScriptEditor* _ed);
     void reloadDoc(ScriptEditor* _ed);
     void watchPath(const QString& _path);
     void onExternalFileChanged(const QString& _path);
-    void updateTab(QPlainTextEdit* _editor);
+    void updateTab(QWidget* _widget);
     void updateWelcome(); // empty state visibility + geometry
 
     QList<Doc> m_docs;

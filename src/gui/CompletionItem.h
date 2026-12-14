@@ -23,7 +23,8 @@ struct CompletionItemData {
     Kind kind = Extend;
     QStringList params; // placeholder param names — Enter inserts "name(p1, p2)" snippet
     QString source; // right-aligned provenance: "base" / "cv.so" / "utils.axc"
-    bool call = true; // false for import variables — Enter inserts the bare name
+    bool call = true; // false for import variables / areas — Enter inserts the bare name
+    QString brackets; // optional "[]" or "{}" for container builtins; empty means "()"
 };
 Q_DECLARE_METATYPE(CompletionItemData)
 

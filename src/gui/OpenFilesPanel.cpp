@@ -23,8 +23,8 @@ namespace {
 OpenFilesPanel::OpenFilesPanel(QWidget* parent)
     : QWidget(parent) {
     m_header = new QLabel(tr("打开的文件"), this);
-    m_header->setStyleSheet(
-        QStringLiteral("color:#928374;padding:4px 6px;background:transparent;"));
+    m_header->setProperty("role", QStringLiteral("muted"));
+    m_header->setContentsMargins(6, 4, 6, 4);
 
     m_list = new OpenFileList(this);
     m_list->setFrameShape(QFrame::NoFrame);

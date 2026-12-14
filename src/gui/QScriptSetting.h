@@ -32,6 +32,7 @@ public:
 
 signals:
     void settingsApplied(); // saved — QScriptMain refreshes editors/menus/terminal
+    void clearBreakpointsRequested();
     void clearLogsRequested();
 
 protected:
@@ -54,6 +55,7 @@ private:
     // editor page
     QComboBox* m_fontBox = nullptr;
     QSpinBox* m_fontSize = nullptr;
+    QComboBox* m_themeBox = nullptr;
     QComboBox* m_uiScale = nullptr; // whole-UI scale; restart to apply
     QCheckBox* m_formatOnSave = nullptr;
     // output page
@@ -82,6 +84,7 @@ private:
     QCheckBox* m_debugOn = nullptr;
     QCheckBox* m_mtDebug = nullptr;
     QSpinBox* m_viewLimit = nullptr;
+    QSpinBox* m_bpKeep = nullptr;
     QSpinBox* m_logKeep = nullptr;
     QCheckBox* m_frameMsOn = nullptr;
     QSpinBox* m_frameMs = nullptr;

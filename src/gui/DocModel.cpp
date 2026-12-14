@@ -81,7 +81,7 @@ namespace doc {
             if (_ov.params.isEmpty()) return {};
             QString rows;
             for (const Param& p : _ov.params) {
-                QString meta = p.key;
+                QString meta = p.displayKey();
                 if (!p.type.isEmpty()) meta += QStringLiteral(": ") + p.type;
                 if (!p.defaultVal.isEmpty()) meta += QStringLiteral(" = ") + p.defaultVal;
                 if (p.optional) meta += QStringLiteral(" (optional)");
@@ -148,6 +148,63 @@ namespace doc {
             return -1;
         }
 
+        void parseOverloadList(const QJsonObject& _funcs, const QString& _prefix, Entry::Kind _kind, QList<Entry>& _out) {
+            for (auto it = _funcs.begin(); it != _funcs.end(); ++it) {
+                Entry e;
+                e.kind = _kind;
+                e.name = it.key();
+                e.prefix = _prefix;
+                e.call = true;
+                const QJsonArray ovs = it.value().toArray();
+                for (const QJsonValue& ovVal : ovs) {
+                    const QJsonObject o = ovVal.toObject();
+                    Overload ov;
+                    ov.desc = o.value(QStringLiteral("desc")).toString();
+                    ov.brackets = o.value(QStringLiteral("brackets")).toString();
+                    for (const QJsonValue& pv : o.value(QStringLiteral("param")).toArray()) {
+                        const QJsonObject po = pv.toObject();
+                        Param p;
+                        p.key = po.value(QStringLiteral("key")).toString().trimmed();
+                        p.ref = po.value(QStringLiteral("ref")).toBool();
+                        if (p.key.startsWith(QLatin1Char('&'))) {
+                            p.ref = true;
+                            p.key = p.key.mid(1).trimmed();
+                        }
+                        p.type = po.value(QStringLiteral("type")).toString();
+                        p.desc = po.value(QStringLiteral("desc")).toString();
+                        p.optional = po.value(QStringLiteral("optional")).toBool();
+                        if (po.contains(QStringLiteral("default")))
+                            p.defaultVal = jsonScalarToString(po.value(QStringLiteral("default")));
+                        if (po.contains(QStringLiteral("enum")))
+                            p.enums = parseEnums(po.value(QStringLiteral("enum")));
+                        ov.params.append(std::move(p));
+                    }
+                    if (o.contains(QStringLiteral("ret")) && o.value(QStringLiteral("ret")).isObject()) {
+                        const QJsonObject ret = o.value(QStringLiteral("ret")).toObject();
+                        ov.hasRet = true;
+                        ov.retType = ret.value(QStringLiteral("type")).toString();
+                        ov.retDesc = ret.value(QStringLiteral("desc")).toString();
+                    }
+                    if (o.contains(QStringLiteral("spawn")) && o.value(QStringLiteral("spawn")).isObject()) {
+                        const QJsonObject sp = o.value(QStringLiteral("spawn")).toObject();
+                        ov.spawn.proto = sp.value(QStringLiteral("proto")).toString();
+                        ov.spawn.argIndex = sp.value(QStringLiteral("arg")).toInt(-1);
+                    }
+                    e.overloads.append(std::move(ov));
+                }
+                _out.append(std::move(e));
+            }
+        }
+
+        Area parseArea(const QJsonObject& _obj, const QString& _prefix) {
+            Area a;
+            a.desc = _obj.value(QStringLiteral("desc")).toString();
+            parseFunctions(_obj, _prefix, a.entries);
+            parseDefines(_obj, _prefix, a.entries);
+            parseVariables(_obj, _prefix, a.entries);
+            return a;
+        }
+
     } // namespace
 
     QString shortDesc(const QString& _desc, int _maxLen) {
@@ -158,7 +215,7 @@ namespace doc {
     }
 
     QString paramSig(const Param& _p, bool _withDefault) {
-        QString part = _p.key;
+        QString part = _p.displayKey();
         if (!_p.type.isEmpty() && !_p.isVariadic()) part += QStringLiteral(": ") + _p.type;
         if (_withDefault && !_p.defaultVal.isEmpty()) part += QStringLiteral(" = ") + _p.defaultVal;
         if (_p.optional) part = QLatin1Char('[') + part + QLatin1Char(']');
@@ -168,7 +225,9 @@ namespace doc {
     QString overloadParamsSig(const Overload& _ov, bool _withDefault) {
         QStringList parts;
         for (const Param& p : _ov.params) parts.append(paramSig(p, _withDefault));
-        QString sig = QLatin1Char('(') + parts.join(QStringLiteral(", ")) + QLatin1Char(')');
+        const QChar open = _ov.brackets.size() == 2 ? _ov.brackets[0] : QLatin1Char('(');
+        const QChar close = _ov.brackets.size() == 2 ? _ov.brackets[1] : QLatin1Char(')');
+        QString sig = open + parts.join(QStringLiteral(", ")) + close;
         if (_ov.hasRet && !_ov.retType.isEmpty()) sig += QStringLiteral(" → ") + _ov.retType;
         return sig;
     }
@@ -199,40 +258,7 @@ namespace doc {
     }
 
     void parseFunctions(const QJsonObject& _root, const QString& _prefix, QList<Entry>& _out) {
-        const QJsonObject funcs = _root.value(QStringLiteral("functions")).toObject();
-        for (auto it = funcs.begin(); it != funcs.end(); ++it) {
-            Entry e;
-            e.name = it.key();
-            e.prefix = _prefix;
-            e.call = true;
-            const QJsonArray ovs = it.value().toArray();
-            for (const QJsonValue& ovVal : ovs) {
-                const QJsonObject o = ovVal.toObject();
-                Overload ov;
-                ov.desc = o.value(QStringLiteral("desc")).toString();
-                for (const QJsonValue& pv : o.value(QStringLiteral("param")).toArray()) {
-                    const QJsonObject po = pv.toObject();
-                    Param p;
-                    p.key = po.value(QStringLiteral("key")).toString();
-                    p.type = po.value(QStringLiteral("type")).toString();
-                    p.desc = po.value(QStringLiteral("desc")).toString();
-                    p.optional = po.value(QStringLiteral("optional")).toBool();
-                    if (po.contains(QStringLiteral("default")))
-                        p.defaultVal = jsonScalarToString(po.value(QStringLiteral("default")));
-                    if (po.contains(QStringLiteral("enum")))
-                        p.enums = parseEnums(po.value(QStringLiteral("enum")));
-                    ov.params.append(std::move(p));
-                }
-                if (o.contains(QStringLiteral("ret")) && o.value(QStringLiteral("ret")).isObject()) {
-                    const QJsonObject ret = o.value(QStringLiteral("ret")).toObject();
-                    ov.hasRet = true;
-                    ov.retType = ret.value(QStringLiteral("type")).toString();
-                    ov.retDesc = ret.value(QStringLiteral("desc")).toString();
-                }
-                e.overloads.append(std::move(ov));
-            }
-            _out.append(std::move(e));
-        }
+        parseOverloadList(_root.value(QStringLiteral("functions")).toObject(), _prefix, Entry::Kind::Function, _out);
     }
 
     void parseDefines(const QJsonObject& _root, const QString& _prefix, QList<Entry>& _out) {
@@ -240,6 +266,7 @@ namespace doc {
         for (auto it = defs.begin(); it != defs.end(); ++it) {
             const QJsonObject d = it.value().toObject();
             Entry e;
+            e.kind = Entry::Kind::Define;
             e.name = it.key();
             e.prefix = _prefix;
             e.type = d.value(QStringLiteral("type")).toString();
@@ -256,6 +283,7 @@ namespace doc {
         for (auto it = vars.begin(); it != vars.end(); ++it) {
             const QJsonObject v = it.value().toObject();
             Entry e;
+            e.kind = Entry::Kind::Variable;
             e.name = it.key();
             e.prefix = _prefix;
             e.type = v.value(QStringLiteral("type")).toString();
@@ -265,21 +293,66 @@ namespace doc {
         }
     }
 
+    void parseKeywords(const QJsonObject& _root, QList<Entry>& _out) {
+        const QJsonObject kws = _root.value(QStringLiteral("keywords")).toObject();
+        for (auto it = kws.begin(); it != kws.end(); ++it) {
+            Entry e;
+            e.kind = Entry::Kind::Keyword;
+            e.name = it.key();
+            e.call = false;
+            for (const QJsonValue& fv : it.value().toArray()) {
+                const QJsonObject fo = fv.toObject();
+                KeywordForm kf;
+                kf.sig = fo.value(QStringLiteral("sig")).toString();
+                kf.desc = fo.value(QStringLiteral("desc")).toString();
+                if (!kf.sig.isEmpty() || !kf.desc.isEmpty()) e.forms.append(std::move(kf));
+            }
+            _out.append(std::move(e));
+        }
+    }
+
+    void parseLiterals(const QJsonObject& _root, QList<Entry>& _out) {
+        const QJsonObject lits = _root.value(QStringLiteral("literals")).toObject();
+        for (auto it = lits.begin(); it != lits.end(); ++it) {
+            Entry e;
+            e.kind = Entry::Kind::Literal;
+            e.name = it.key();
+            e.call = false;
+            if (it.value().isObject()) {
+                const QJsonObject lo = it.value().toObject();
+                e.type = lo.value(QStringLiteral("type")).toString();
+                e.desc = lo.value(QStringLiteral("desc")).toString();
+            }
+            _out.append(std::move(e));
+        }
+    }
+
+    void parseBuiltins(const QJsonObject& _root, QList<Entry>& _out) {
+        parseOverloadList(_root.value(QStringLiteral("builtins")).toObject(), {}, Entry::Kind::Builtin, _out);
+    }
+
     void parseDocument(const QJsonObject& _root, const QString& _prefix, Document& _out) {
         parseFunctions(_root, _prefix, _out.entries);
         parseDefines(_root, _prefix, _out.entries);
         parseVariables(_root, _prefix, _out.entries);
+        parseKeywords(_root, _out.keywords);
+        parseLiterals(_root, _out.literals);
+        parseBuiltins(_root, _out.builtins);
 
         const QJsonObject areas = _root.value(QStringLiteral("areas")).toObject();
         for (auto it = areas.begin(); it != areas.end(); ++it) {
-            const QJsonObject area = it.value().toObject();
-            if (area.isEmpty()) continue;
-            QList<Entry> list;
-            parseFunctions(area, _prefix, list);
-            parseDefines(area, _prefix, list);
-            parseVariables(area, _prefix, list);
-            if (it.key() == QLatin1String("*")) _out.wildcard = std::move(list);
-            else _out.areas.insert(it.key(), std::move(list));
+            const QJsonObject obj = it.value().toObject();
+            if (obj.isEmpty()) continue;
+            Area a = parseArea(obj, _prefix);
+            if (it.key() == QLatin1String("*")) _out.wildcard = std::move(a);
+            else _out.areas.insert(it.key(), std::move(a));
+        }
+
+        const QJsonObject protos = _root.value(QStringLiteral("prototypes")).toObject();
+        for (auto it = protos.begin(); it != protos.end(); ++it) {
+            const QJsonObject obj = it.value().toObject();
+            if (obj.isEmpty()) continue;
+            _out.prototypes.insert(it.key(), parseArea(obj, _prefix));
         }
 
         auto sortEntries = [](QList<Entry>& _list) {
@@ -287,8 +360,20 @@ namespace doc {
                              [](const Entry& _a, const Entry& _b) { return _a.name < _b.name; });
         };
         sortEntries(_out.entries);
-        for (auto it = _out.areas.begin(); it != _out.areas.end(); ++it) sortEntries(it.value());
-        sortEntries(_out.wildcard);
+        sortEntries(_out.keywords);
+        sortEntries(_out.literals);
+        sortEntries(_out.builtins);
+        for (auto it = _out.areas.begin(); it != _out.areas.end(); ++it) sortEntries(it.value().entries);
+        for (auto it = _out.prototypes.begin(); it != _out.prototypes.end(); ++it) sortEntries(it.value().entries);
+        sortEntries(_out.wildcard.entries);
+
+        // Index spawn rules from top-level functions for fast dynamic-area resolution.
+        for (const Entry& e : _out.entries) {
+            if (!e.call) continue;
+            for (const Overload& ov : e.overloads) {
+                if (ov.spawn.valid()) _out.spawns[e.name].append(ov.spawn);
+            }
+        }
     }
 
     bool parseDocumentBytes(const QByteArray& _bytes, const QString& _prefix, Document& _out) {
@@ -325,23 +410,38 @@ namespace doc {
 
     QString overviewHtml(const QString& _title, const QString& _subtitle,
                          const QList<Entry>& _entries,
-                         const QHash<QString, QList<Entry>>& _areas,
-                         const QList<Entry>& _wildcard) {
+                         const QHash<QString, Area>& _areas,
+                         const QHash<QString, Area>& _prototypes,
+                         const Area& _wildcard) {
         QString html = QStringLiteral("<h2 style=\"color:#fbf1c7\">%1</h2>").arg(esc(_title));
         if (!_subtitle.isEmpty())
             html += QStringLiteral("<p style=\"color:#928374\">%1</p>").arg(esc(_subtitle));
-        if (_entries.isEmpty() && _areas.isEmpty() && _wildcard.isEmpty())
+        if (_entries.isEmpty() && _areas.isEmpty() && _prototypes.isEmpty() && _wildcard.entries.isEmpty())
             html += QStringLiteral("<p style=\"color:#a89984\">（无条目）</p>");
         for (const Entry& e : _entries) html += overviewRowHtml(e);
         QStringList areaNames = _areas.keys();
         areaNames.sort();
         for (const QString& area : areaNames) {
+            const Area& a = _areas.value(area);
             html += QStringLiteral("<h3 style=\"color:#fbf1c7\">area: %1</h3>").arg(esc(area));
-            for (const Entry& e : _areas.value(area)) html += overviewRowHtml(e);
+            if (!a.desc.isEmpty())
+                html += QStringLiteral("<p style=\"color:#928374\">%1</p>").arg(esc(a.desc));
+            for (const Entry& e : a.entries) html += overviewRowHtml(e);
         }
-        if (!_wildcard.isEmpty()) {
+        QStringList protoNames = _prototypes.keys();
+        protoNames.sort();
+        for (const QString& proto : protoNames) {
+            const Area& p = _prototypes.value(proto);
+            html += QStringLiteral("<h3 style=\"color:#fbf1c7\">dynamic: %1</h3>").arg(esc(proto));
+            if (!p.desc.isEmpty())
+                html += QStringLiteral("<p style=\"color:#928374\">%1</p>").arg(esc(p.desc));
+            for (const Entry& e : p.entries) html += overviewRowHtml(e);
+        }
+        if (!_wildcard.entries.isEmpty()) {
             html += QStringLiteral("<h3 style=\"color:#fbf1c7\">area: *</h3>");
-            for (const Entry& e : _wildcard) html += overviewRowHtml(e);
+            if (!_wildcard.desc.isEmpty())
+                html += QStringLiteral("<p style=\"color:#928374\">%1</p>").arg(esc(_wildcard.desc));
+            for (const Entry& e : _wildcard.entries) html += overviewRowHtml(e);
         }
         return html;
     }
@@ -421,7 +521,7 @@ namespace doc {
 
             if (activeIdx >= 0) {
                 const Param& ap = ov.params[activeIdx];
-                QString detail = QStringLiteral("<b style=\"color:#fabd2f\">%1</b>").arg(esc(ap.key));
+                QString detail = QStringLiteral("<b style=\"color:#fabd2f\">%1</b>").arg(esc(ap.displayKey()));
                 if (!ap.desc.isEmpty()) detail += QStringLiteral(": ") + esc(ap.desc);
                 html += QStringLiteral("<p style=\"color:#ebdbb2\">%1</p>").arg(detail);
                 html += enumListHtml(ap.enums, true);

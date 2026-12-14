@@ -1,0 +1,210 @@
+link "cv.so" as cv;
+
+def assert_eq(name, got, expect) {
+    if (got != expect) {
+        $io_print("FAIL %1: got=%2 expect=%3\n", name, got, expect);
+        throw "assert_eq failed: " + name;
+    }
+}
+
+def assert_true(name, cond) {
+    if (!cond) {
+        $io_print("FAIL %1: condition false\n", name);
+        throw "assert_true failed: " + name;
+    }
+}
+
+def assert_near(name, got, expect, eps) {
+    var d = got - expect;
+    if (d < 0) d = -d;
+    if (d > eps) {
+        $io_print("FAIL %1: got=%2 expect=%3 eps=%4\n", name, got, expect, eps);
+        throw "assert_near failed: " + name;
+    }
+}
+
+// --- 1. cv.shape: hough_lines / hough_lines_p / hough_circles / detect_lines_lsd / match_shapes / intersect / dist ---
+var edge = cv.create(100, 100, "8u", 0x000000);
+cv.draw.line(edge, 10, 50, 90, 50, 0xFFFFFF, 1);
+var hlines = cv.shape.hough_lines(edge, 1.0, 0.0174533, 40);
+assert_true("hough_lines_nonempty", $vec_size(hlines) >= 1);
+assert_near("hough_line_rho", hlines[0].rho, 50.0, 2.0);
+var hsegs = cv.shape.hough_lines_p(edge, 1.0, 0.0174533, 30, 30.0, 5.0);
+assert_true("hough_lines_p_nonempty", $vec_size(hsegs) >= 1);
+assert_near("hough_seg_y", hsegs[0].y1, 50, 2);
+
+var circ_img = cv.create(120, 120, "8u", 0x000000);
+cv.draw.circle(circ_img, 60, 60, 30, 0xFFFFFF, -1);
+var circ_blur = cv.filter.gaussian_blur(circ_img, 5, 1.5);
+var circles = cv.shape.hough_circles(circ_blur, "gradient", 1.0, 20.0, 100.0, 20.0, 20, 40);
+assert_true("hough_circles_found", $vec_size(circles) >= 1);
+assert_near("hough_circle_x", circles[0].x, 60.0, 3.0);
+assert_near("hough_circle_r", circles[0].r, 30.0, 3.0);
+var circles_alt = cv.shape.hough_circles(circ_blur, "gradient_alt", 1.5, 20.0, 100.0, 0.7, 20, 40);
+assert_true("hough_circles_alt_found", $vec_size(circles_alt) >= 1);
+
+var rect_img = cv.create(100, 100, "8u", 0x000000);
+cv.draw.rect(rect_img, 20, 20, 60, 40, 0xFFFFFF, -1);
+var lsd_segs = cv.shape.detect_lines_lsd(rect_img, "std");
+assert_true("lsd_found", $vec_size(lsd_segs) >= 4);
+
+var sq1 = [[0, 0], [10, 0], [10, 10], [0, 10]];
+var sq2 = [[5, 5], [25, 5], [25, 25], [5, 25]];
+var tri = [[0, 0], [20, 0], [10, 18]];
+var d_same = cv.shape.match_shapes(sq1, sq2, "i1");
+var d_diff = cv.shape.match_shapes(sq1, tri, "i1");
+assert_near("match_shapes_same", d_same, 0.0, 1e-3);
+assert_true("match_shapes_diff", d_diff > d_same);
+
+var l1 = map{"x1": 0, "y1": 0, "x2": 10, "y2": 10};
+var l2 = map{"vx": 1, "vy": -1, "x0": 0, "y0": 10};
+var ix = cv.shape.intersect_lines(l1, l2);
+assert_true("intersect_ok", ix.ok);
+assert_near("intersect_x", ix.x, 5.0, 1e-6);
+assert_near("intersect_y", ix.y, 5.0, 1e-6);
+assert_near("intersect_angle", ix.angle, 90.0, 1e-6);
+var ix_par = cv.shape.intersect_lines([1, 0, 0, 0], [1, 0, 0, 5]);
+assert_eq("intersect_par", ix_par.ok, false);
+assert_near("pt_line_dist", cv.shape.point_line_dist([3, 4], [1, 0, 0, 1]), 3.0, 1e-6);
+$io_print("shape_a: ok\n");
+
+// --- 2. cv.morph: distance_transform / watershed / flood_fill ---
+var bin = cv.create(20, 20, "8u", 0x000000);
+cv.draw.rect(bin, 5, 5, 11, 11, 0xFFFFFF, -1);
+var dt = cv.morph.distance_transform(bin, "l2", 5);
+var dt_i = cv.info(dt);
+assert_eq("dt_type", dt_i.mat_type, "32fc1");
+var dt_mm = cv.stat.min_max_loc(dt);
+assert_near("dt_max", dt_mm.max_val, 6.0, 0.2);
+
+var ws_img = cv.create(30, 30, "8uc3", 0x000000);
+cv.draw.rect(ws_img, 0, 0, 15, 30, 0xFF0000, -1);
+cv.draw.rect(ws_img, 15, 0, 15, 30, 0x0000FF, -1);
+var markers = cv.create(30, 30, "32s", 0);
+cv.set_pixel(markers, 5, 15, 1);
+cv.set_pixel(markers, 25, 15, 2);
+var ws = cv.morph.watershed(ws_img, markers);
+var ws_i = cv.info(ws);
+assert_eq("ws_type", ws_i.mat_type, "32sc1");
+assert_eq("ws_left", cv.get_pixel(ws, 5, 15), 1);
+assert_eq("ws_right", cv.get_pixel(ws, 25, 15), 2);
+assert_eq("ws_orig_untouched", cv.get_pixel(markers, 10, 15), 0);
+
+var ff_src = cv.create(20, 20, "8u", 0x000000);
+cv.draw.rect(ff_src, 4, 4, 6, 6, 0xFFFFFF, -1);
+var ff = cv.morph.flood_fill(ff_src, 5, 5, 128);
+assert_eq("ff_area", ff.area, 36);
+assert_eq("ff_rect_w", ff.rect.w, 6);
+assert_eq("ff_val", cv.get_pixel(ff.img, 5, 5), 128);
+assert_eq("ff_src_untouched", cv.get_pixel(ff_src, 5, 5), 255);
+$io_print("morph_a: ok\n");
+
+// --- 3. cv.geom + xform.affine ---
+var M = cv.geom.get_affine_transform([[0, 0], [10, 0], [0, 10]], [[5, 3], [15, 3], [5, 13]]);
+assert_eq("affine_len", $vec_size(M), 6);
+assert_near("affine_tx", M[2], 5.0, 1e-6);
+assert_near("affine_ty", M[5], 3.0, 1e-6);
+
+var gsrc = cv.create(30, 30, "8u", 0x000000);
+cv.set_pixel(gsrc, 4, 6, 200);
+var warped = cv.geom.warp_affine(gsrc, M, 30, 30, 0, "nearest");
+assert_eq("warp_affine_px", cv.get_pixel(warped, 9, 9), 200);
+
+cv.xform("af", gsrc);
+cv.af.affine(M, 30, 30, 0, "nearest");
+var af_out = cv.af.commit();
+assert_eq("xform_affine_px", cv.get_pixel(af_out, 9, 9), 200);
+var fwd = cv.af.map_point(4, 6);
+var inv = cv.af.inv_map_point(9, 9);
+assert_near("xform_af_fwd_x", fwd[0], 9.0, 1e-6);
+assert_near("xform_af_inv_x", inv[0], 4.0, 1e-6);
+remove cv.af;
+
+var mx = cv.create(10, 10, "32f", 0);
+var my = cv.create(10, 10, "32f", 0);
+for (var y = 0; y < 10; y += 1) {
+    for (var x = 0; x < 10; x += 1) {
+        cv.set_pixel(mx, x, y, 4.0);
+        cv.set_pixel(my, x, y, 6.0);
+    }
+}
+var remapped = cv.geom.remap(gsrc, mx, my, "nearest");
+assert_eq("remap_px", cv.get_pixel(remapped, 0, 0), 200);
+
+var ring = cv.create(80, 80, "8u", 0x000000);
+cv.draw.circle(ring, 40, 40, 20, 0xFFFFFF, 2);
+var polar = cv.geom.warp_polar(ring, 40, 40, 35, 35, 72, "linear", false);
+var pol_i = cv.info(polar);
+assert_eq("polar_w", pol_i.width, 35);
+assert_eq("polar_h", pol_i.height, 72);
+
+var bordered = cv.geom.copy_make_border(gsrc, 2, 3, 4, 5, "constant", 0xFFFFFF);
+var brd_i = cv.info(bordered);
+assert_eq("border_w", brd_i.width, 39);
+assert_eq("border_h", brd_i.height, 35);
+assert_eq("border_px", cv.get_pixel(bordered, 0, 0), 255);
+$io_print("geom_a: ok\n");
+
+// --- 4. cv.feat: good_features / corner_subpix / phase_correlate ---
+var chess = cv.create(80, 80, "8u", 0x000000);
+cv.draw.rect(chess, 20, 20, 40, 40, 0xFFFFFF, -1);
+var corners = cv.feat.good_features(chess, 10, 0.01, 10.0);
+assert_true("good_features_found", $vec_size(corners) >= 4);
+var refined = cv.feat.corner_subpix(chess, corners, 3, -1, 20, 0.01);
+assert_eq("subpix_len", $vec_size(refined), $vec_size(corners));
+
+var p1 = cv.create(64, 64, "8u", 0x000000);
+cv.draw.circle(p1, 28, 30, 8, 0xFFFFFF, -1);
+var p2 = cv.create(64, 64, "8u", 0x000000);
+cv.draw.circle(p2, 33, 27, 8, 0xFFFFFF, -1);
+var pc = cv.feat.phase_correlate(p1, p2, true);
+assert_near("pc_dx", pc.dx, 5.0, 0.5);
+assert_near("pc_dy", pc.dy, -3.0, 0.5);
+assert_true("pc_resp", pc.response > 0.3);
+$io_print("feat_a: ok\n");
+
+// --- 5. cv.filter: filter2d / gabor_kernel / pyr_down / pyr_up / dft / idft ---
+var gk = cv.filter.gabor_kernel(7, 2.0, 0.0, 4.0, 0.5, 0.0);
+var gk_i = cv.info(gk);
+assert_eq("gabor_type", gk_i.mat_type, "32fc1");
+var f_gabor = cv.filter.filter2d(chess, gk, "32f");
+var fg_i = cv.info(f_gabor);
+assert_eq("filter2d_mat_type", fg_i.mat_type, "32fc1");
+var f_vec = cv.filter.filter2d(chess, [[0, 0, 0], [0, 1, 0], [0, 0, 0]]);
+assert_eq("filter2d_id", cv.get_pixel(f_vec, 30, 30), 255);
+
+var down = cv.filter.pyr_down(chess);
+var down_i = cv.info(down);
+assert_eq("pyr_down_w", down_i.width, 40);
+var up = cv.filter.pyr_up(down);
+var up_i = cv.info(up);
+assert_eq("pyr_up_w", up_i.width, 80);
+
+var dft_in = cv.create(16, 16, "8u", 0x000000);
+cv.draw.rect(dft_in, 4, 4, 8, 8, 0xFFFFFF, -1);
+var spec = cv.filter.dft(dft_in, false);
+var spec_i = cv.info(spec);
+assert_eq("dft_type", spec_i.mat_type, "32fc2");
+var rec = cv.filter.idft(spec, true, true);
+var rec_i = cv.info(rec);
+assert_eq("idft_type", rec_i.mat_type, "32fc1");
+assert_near("idft_val_in", cv.get_pixel(rec, 6, 6), 255.0, 1e-2);
+assert_near("idft_val_out", cv.get_pixel(rec, 0, 0), 0.0, 1e-2);
+$io_print("filter_a: ok\n");
+
+// --- 6. cv.color: lut / equalize_hist ---
+var tbl = [];
+for (var i = 0; i < 256; i += 1) {
+    $vec_insert(tbl, i, 255 - i);
+}
+var inv_img = cv.color.lut(dft_in, tbl);
+assert_eq("lut_in", cv.get_pixel(inv_img, 6, 6), 0);
+assert_eq("lut_out", cv.get_pixel(inv_img, 0, 0), 255);
+
+var low_c = cv.create(32, 32, "8u", 0x000000);
+cv.draw.rect(low_c, 0, 0, 16, 32, 0x323232, -1);
+cv.draw.rect(low_c, 16, 0, 16, 32, 0x646464, -1);
+var eq = cv.color.equalize_hist(low_c);
+var eq_mm = cv.stat.min_max_loc(eq);
+assert_true("eq_spread", eq_mm.max_val - eq_mm.min_val > 100.0);
+$io_print("color_a: ok\n");

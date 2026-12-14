@@ -2,6 +2,7 @@
 
 #include "EmbedWidget.h"
 #include "Icons.h"
+#include "ImageViewTab.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -139,7 +140,7 @@ void FileTreeDock::buildTree() {
         const QString suf = QFileInfo(path).suffix();
         if (suf == "ax")
             emit axSelected(path);
-        else if (suf == "axc" || suf == "json" || suf == "txt" || suf == "md")
+        else if (suf == "axc" || suf == "json" || suf == "txt" || suf == "md" || ImageViewTab::isImageSuffix(suf))
             emit fileOpened(path);
         else if (suf == "axp")
             emit axpSelected(path);

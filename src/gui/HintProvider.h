@@ -9,6 +9,7 @@
 
 #include "CompletionItem.h"
 #include "DocModel.h"
+#include "HintLexer.h"
 
 // HintProvider — link/import completion docs, decoupled from the editor and the
 // base completion pool. Six LRU pools: {link,import} × {absolute,user,system}.
@@ -38,11 +39,13 @@ public:
     void clear();
     void reload(const QList<QPair<QString, QString>>& _docs); // {filePath, text}
     // _chain is the dotted text before the partial ("cv" / "olm.llm"); the head
-    // segment is the alias, an optional second segment selects an area.
+    // segment is the alias, an optional second segment selects an area/instance.
     QList<CompletionItemData> complete(const QString& _text, const QString& _filePath,
-                                       const QString& _chain, const QString& _partial);
+                                       const QString& _chain, const QString& _partial,
+                                       int _cursorPos = -1);
     const doc::Entry* resolveEntry(const QString& _text, const QString& _filePath,
-                                   const QString& _chain, const QString& _name);
+                                   const QString& _chain, const QString& _name,
+                                   int _cursorPos = -1);
     int size() const { return m_total; }
 
     // library docs page: roots shared with the hint pools; files are listed lazily
@@ -60,8 +63,8 @@ private:
         Kind kind;
     };
 
-    const QList<doc::Entry>* entriesForChain(const QString& _text, const QString& _filePath,
-                                             const QString& _chain, Kind& _kind, QString& _source);
+    const doc::Document* documentForAlias(const QString& _text, const QString& _filePath,
+                                          const QString& _alias, Kind& _kind);
     doc::Document* cached(Kind _kind, const QString& _target, const QString& _moduleDir);
     bool load(Kind _kind, const QString& _docPath, const QString& _source, doc::Document& _doc);
     QString resolve(Kind _kind, const QString& _target, const QString& _moduleDir, Source& _src);
@@ -86,6 +89,7 @@ private:
 
     QHash<QString, Target> m_links;
     QHash<QString, Target> m_imports;
+    QList<hint::Token> m_tokens;
     quint64 m_aliasHash = 0;
     int m_aliasLength = -1;
 };

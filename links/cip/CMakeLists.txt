@@ -26,10 +26,4 @@ set_target_properties(${LINK_NAME} PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE
     INSTALL_RPATH "$ORIGIN/../alxlib"
 )
-# completion docs live next to the .so; LINK_DEPENDS makes a doc edit relink
-set_property(TARGET ${LINK_NAME} APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cip.json)
-add_custom_command(TARGET ${LINK_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/cip.json
-        ${CMAKE_SOURCE_DIR}/bin/links/cip.json
-)
+axc_embed_meta(${LINK_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/cip.json)

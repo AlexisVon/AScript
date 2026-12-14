@@ -28,8 +28,11 @@ public:
     // toggle — add or remove one row; true when it is now set
     bool toggle(const QString& _path, int _line);
     void remove(const QString& _path, int _line);
+    void removeFile(const QString& _path);
     // relocate — remap _path's rows via old→new (omitted rows are removed); true when changed
     bool relocate(const QString& _path, const QMap<int, int>& _oldToNew);
+    // pruneOlderThan — drop files untouched for more than _days (0 = keep all); returns removed paths
+    QStringList pruneOlderThan(int _days);
     void clearAll();
     bool isEnabled(const QString& _path, int _line) const;
     void setEnabled(const QString& _path, int _line, bool _on);
@@ -52,6 +55,7 @@ private:
     QMap<QString, QSet<int>> m_disabled; // canonical path → disabled rows
     QMap<QString, QMap<int, QString>> m_logs; // canonical path → row → logpoint text
     QMap<QString, QMap<int, QString>> m_conditions; // canonical path → row → predicate
+    QMap<QString, qint64> m_touched; // canonical path → last modified epoch seconds
 };
 
 #endif // ABREAKPOINTSTORE_H

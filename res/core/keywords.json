@@ -1,337 +1,253 @@
 {
   "keywords": {
     "var": [
-      {
-        "sig": "var name [= value];"
-      },
-      {
-        "sig": "var a = 1, b, c = 3;"
-      }
+      { "sig": "var name [= value];" },
+      { "sig": "var a = 1, b, c = 3;" }
     ],
     "int": [
-      {
-        "sig": "int name [= value];"
-      },
-      {
-        "sig": "int a = 1, b, c = 3;"
-      }
+      { "sig": "int name [= value];" },
+      { "sig": "int a = 1, b, c = 3;" }
     ],
     "float": [
-      {
-        "sig": "float name [= value];"
-      },
-      {
-        "sig": "float a = 1.0, b = 2.0;"
-      }
+      { "sig": "float name [= value];" },
+      { "sig": "float a = 1.0, b = 2.0;" }
     ],
     "string": [
-      {
-        "sig": "string name [= value];"
-      },
-      {
-        "sig": "string a = \"hi\", b = \"lo\";"
-      }
+      { "sig": "string name [= value];" },
+      { "sig": "string a = \"hi\", b = \"lo\";" }
     ],
     "bool": [
-      {
-        "sig": "bool name [= value];"
-      },
-      {
-        "sig": "bool a = true, b = false;"
-      }
+      { "sig": "bool name [= value];" },
+      { "sig": "bool a = true, b = false;" }
     ],
     "bytes": [
-      {
-        "sig": "bytes name [= value];"
-      },
-      {
-        "sig": "bytes a = bytes(), b = f();"
-      }
+      { "sig": "bytes name [= value];" },
+      { "sig": "bytes a = bytes(), b = f();" }
     ],
     "vec": [
-      {
-        "sig": "vec name [= value];"
-      },
-      {
-        "sig": "vec a = [1,2], b = [3,4];"
-      }
+      { "sig": "vec name [= value];" },
+      { "sig": "vec a = [1, 2], b = [3, 4];" }
     ],
     "lst": [
-      {
-        "sig": "lst name [= value];"
-      },
-      {
-        "sig": "lst a = lst[1,2], b = lst[3,4];"
-      }
+      { "sig": "lst name [= value];" },
+      { "sig": "lst a = lst[1, 2], b = lst[3, 4];" }
     ],
     "map": [
-      {
-        "sig": "map name [= value];"
-      },
-      {
-        "sig": "map a = map{\"k\":\"v\"}, b = map{};"
-      }
+      { "sig": "map name [= value];" },
+      { "sig": "map a = map{\"k\": \"v\"}, b = map{};" }
     ],
     "def": [
-      {
-        "sig": "def name(args [= default], ...) { }"
-      }
+      { "sig": "def name(args [= default], ...) { }" }
     ],
     "if": [
-      {
-        "sig": "if (cond) { }"
-      },
-      {
-        "sig": "if (cond) {} else {}"
-      },
-      {
-        "sig": "if (cond) {} else if (cond2) {} else {}"
-      }
+      { "sig": "if (cond) { }" },
+      { "sig": "if (cond) {} else {}" },
+      { "sig": "if (cond) {} else if (cond2) {} else {}" }
     ],
     "else": [
-      {
-        "sig": "else { }"
-      }
+      { "sig": "else { }" }
     ],
     "while": [
-      {
-        "sig": "while (cond) { }"
-      }
+      { "sig": "while (cond) { }" }
     ],
     "for": [
-      {
-        "sig": "for (init; cond; step) { }"
-      },
-      {
-        "sig": "for (var x : coll) { }"
-      },
-      {
-        "sig": "for (int x : coll) { }"
-      },
-      {
-        "sig": "for (;;) { }"
-      }
+      { "sig": "for (init; cond; step) { }" },
+      { "sig": "for (var x : coll) { }" },
+      { "sig": "for (int x : coll) { }" },
+      { "sig": "for (;;) { }" }
     ],
     "break": [
-      {
-        "sig": "break;"
-      }
+      { "sig": "break;" }
     ],
     "continue": [
-      {
-        "sig": "continue;"
-      }
+      { "sig": "continue;" }
     ],
     "return": [
-      {
-        "sig": "return;"
-      },
-      {
-        "sig": "return expr;"
-      }
+      { "sig": "return;" },
+      { "sig": "return expr;" }
     ],
     "import": [
-      {
-        "sig": "import \"path\" as alias;"
-      }
+      { "sig": "import \"path\" as alias;" }
     ],
     "link": [
-      {
-        "sig": "link \"lib.so\" as alias;"
-      }
+      { "sig": "link \"lib.so\" as alias;" }
     ],
     "as": [
-      {
-        "sig": "... as alias"
-      }
+      { "sig": "... as alias" }
     ],
     "try": [
-      {
-        "sig": "try { }"
-      }
+      { "sig": "try { }" }
     ],
     "catch": [
-      {
-        "sig": "catch (e) { }"
-      }
+      { "sig": "catch (e) { }" }
     ],
     "throw": [
-      {
-        "sig": "throw expr;"
-      }
+      { "sig": "throw expr;" }
     ],
     "switch": [
-      {
-        "sig": "switch (x) { case val: ...; default: ...; }"
-      }
+      { "sig": "switch (x) { case val: ...; default: ...; }" }
     ],
     "case": [
-      {
-        "sig": "case val:"
-      }
+      { "sig": "case val:" }
     ],
     "default": [
-      {
-        "sig": "default:"
-      }
+      { "sig": "default:" }
     ],
     "remove": [
-      {
-        "sig": "remove container[key];"
-      },
-      {
-        "sig": "remove map.key;"
-      },
-      {
-        "sig": "remove link_alias.inst;"
-      }
+      { "sig": "remove container[key];" },
+      { "sig": "remove map.key;" },
+      { "sig": "remove link_alias.inst;" }
     ]
   },
   "literals": {
-    "true": [],
-    "false": [],
-    "null": [],
-    "nan": [],
-    "inf": []
+    "true": { "type": "bool", "desc": "boolean true" },
+    "false": { "type": "bool", "desc": "boolean false" },
+    "null": { "type": "null", "desc": "null value" },
+    "nan": { "type": "float", "desc": "IEEE 754 NaN" },
+    "inf": { "type": "float", "desc": "IEEE 754 +Infinity" }
   },
   "builtins": {
     "int": [
       {
-        "sig": "int(v) → int"
-      },
-      {
-        "sig": "int() → 0"
+        "desc": "convert to integer (0 if omitted)",
+        "param": [
+          { "key": "v", "type": "any", "optional": true, "desc": "value to convert" }
+        ],
+        "ret": { "type": "int" }
       }
     ],
     "float": [
       {
-        "sig": "float(v) → float"
-      },
-      {
-        "sig": "float() → 0.0"
+        "desc": "convert to floating-point number (0.0 if omitted)",
+        "param": [
+          { "key": "v", "type": "any", "optional": true, "desc": "value to convert" }
+        ],
+        "ret": { "type": "float" }
       }
     ],
     "string": [
       {
-        "sig": "string(v) → string"
+        "desc": "convert to string (\"\" if omitted)",
+        "param": [
+          { "key": "v", "type": "any", "optional": true, "desc": "value to convert" }
+        ],
+        "ret": { "type": "string" }
       },
       {
-        "sig": "string(int, base) → string",
-        "params": [
-          "v",
-          "base"
-        ]
+        "desc": "format integer in base or float with precision",
+        "param": [
+          { "key": "v", "type": "int|float", "desc": "number to format" },
+          { "key": "base_or_prec", "type": "int", "desc": "radix (2..36) for int, or decimal precision for float" }
+        ],
+        "ret": { "type": "string" }
       },
       {
-        "sig": "string(double, prec) → string",
-        "params": [
-          "v",
-          "prec"
-        ]
+        "desc": "format string with arguments",
+        "param": [
+          { "key": "fmt", "type": "string", "desc": "format string" },
+          { "key": "args...", "type": "any", "desc": "format arguments" }
+        ],
+        "ret": { "type": "string" }
       },
       {
-        "sig": "string(fmt, args...) → string",
-        "params": [
-          "fmt",
-          "args"
-        ]
-      },
-      {
-        "sig": "string(bytes, enc) → string",
-        "params": [
-          "b",
-          "enc"
-        ]
-      },
-      {
-        "sig": "string() → \"\""
+        "desc": "decode bytes with encoding",
+        "param": [
+          { "key": "b", "type": "bytes", "desc": "raw bytes" },
+          { "key": "enc", "type": "string", "desc": "encoding name", "enum": ["utf-8", "gbk", "gb2312", "ascii", "latin1"] }
+        ],
+        "ret": { "type": "string" }
       }
     ],
     "bool": [
       {
-        "sig": "bool(v) → bool"
-      },
-      {
-        "sig": "bool() → false"
+        "desc": "convert to boolean (false if omitted)",
+        "param": [
+          { "key": "v", "type": "any", "optional": true, "desc": "value to convert" }
+        ],
+        "ret": { "type": "bool" }
       }
     ],
     "bytes": [
       {
-        "sig": "bytes(str) → bytes",
-        "params": [
-          "str"
-        ]
-      },
+        "desc": "encode string to bytes (empty bytes if omitted)",
+        "param": [
+          { "key": "str", "type": "string", "optional": true, "desc": "source string" },
+          { "key": "enc", "type": "string", "optional": true, "default": "utf-8", "desc": "encoding name", "enum": ["utf-8", "gbk", "gb2312", "ascii", "latin1"] }
+        ],
+        "ret": { "type": "bytes" }
+      }
+    ],
+    "vec": [
       {
-        "sig": "bytes(str, enc) → bytes",
-        "params": [
-          "str",
-          "enc"
-        ]
-      },
+        "desc": "create a vector container",
+        "brackets": "[]",
+        "param": [],
+        "ret": { "type": "vec" }
+      }
+    ],
+    "lst": [
       {
-        "sig": "string(bytes, enc) → string",
-        "params": [
-          "b",
-          "enc"
-        ]
-      },
+        "desc": "create a list container",
+        "brackets": "[]",
+        "param": [],
+        "ret": { "type": "lst" }
+      }
+    ],
+    "map": [
       {
-        "sig": "bytes() → 空 bytes"
+        "desc": "create a map container",
+        "brackets": "{}",
+        "param": [],
+        "ret": { "type": "map" }
       }
     ],
     "type": [
       {
-        "sig": "type(v) → string",
-        "params": [
-          "v"
-        ]
+        "desc": "return the runtime type name of a value",
+        "param": [
+          { "key": "v", "type": "any", "desc": "value" }
+        ],
+        "ret": { "type": "string" }
       }
     ],
     "env": [
       {
-        "sig": "env(paths)",
-        "params": [
-          "paths"
+        "desc": "set or query module search paths",
+        "param": [
+          { "key": "paths", "type": "vec|string", "desc": "search path(s)" }
         ]
       }
     ],
     "here": [
       {
-        "sig": "here() → map{row, col, ofst, file}"
+        "desc": "return current source location",
+        "param": [],
+        "ret": { "type": "map", "desc": "{row, col, ofst, file}" }
       }
     ],
     "eval": [
       {
-        "sig": "eval(str) → any",
-        "params": [
-          "str"
-        ]
-      },
-      {
-        "sig": "eval(str, map) → any",
-        "params": [
-          "str",
-          "map"
-        ]
+        "desc": "evaluate an expression string",
+        "param": [
+          { "key": "str", "type": "string", "desc": "code to evaluate" },
+          { "key": "scope", "type": "map", "optional": true, "desc": "variable bindings" }
+        ],
+        "ret": { "type": "any" }
       }
     ],
     "trap": [
       {
-        "sig": "trap()"
-      },
-      {
-        "sig": "trap(args)",
-        "params": [
-          "args"
+        "desc": "trigger a debugger breakpoint",
+        "param": [
+          { "key": "cond", "type": "bool", "optional": true, "desc": "condition (or payload)" },
+          { "key": "args", "type": "any", "optional": true, "desc": "payload" }
         ]
-      },
+      }
+    ],
+    "yield": [
       {
-        "sig": "trap(cond, args)",
-        "params": [
-          "cond",
-          "args"
-        ]
+        "desc": "yield execution to the host scheduler",
+        "param": []
       }
     ]
   }

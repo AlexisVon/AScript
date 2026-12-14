@@ -2,6 +2,11 @@
 set(LINK_NAME cv)
 set(LINK_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cv.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cv_shape.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cv_stat.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cv_feat.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cv_calib.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cv_code.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cv_xform.cpp
 )
 
@@ -15,7 +20,7 @@ if(NOT EXISTS "${ASCRIPT_OPENCV_ROOT}/lib/cmake/opencv4/OpenCVConfig.cmake")
     return()
 endif()
 
-find_package(OpenCV 4.14 CONFIG REQUIRED COMPONENTS core imgproc imgcodecs
+find_package(OpenCV 4.14 CONFIG REQUIRED COMPONENTS core imgproc imgcodecs photo flann features2d calib3d objdetect
     PATHS "${ASCRIPT_OPENCV_ROOT}/lib/cmake/opencv4"
     NO_DEFAULT_PATH)
 
@@ -42,11 +47,13 @@ if(NOT MSVC)
         -ffunction-sections
         -fdata-sections
     )
-    # keep the statically linked OpenCV symbols local to cv.so and drop unused sections
+    # keep the statically linked OpenCV symbols local to cv.so, drop unused sections,
+    # and prevent dlclose from unloading OpenCV's global worker thread pool
     target_link_options(${LINK_NAME} PRIVATE
         "-Wl,--exclude-libs,ALL"
         "-Wl,--gc-sections"
         "-Wl,--as-needed"
+        "-Wl,-z,nodelete"
     )
 endif()
 set_target_properties(${LINK_NAME} PROPERTIES
@@ -56,10 +63,4 @@ set_target_properties(${LINK_NAME} PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE
     INSTALL_RPATH "$ORIGIN/../alxlib"
 )
-# completion docs live next to the .so; LINK_DEPENDS makes a doc edit relink
-set_property(TARGET ${LINK_NAME} APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cv.json)
-add_custom_command(TARGET ${LINK_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/cv.json
-        ${CMAKE_SOURCE_DIR}/bin/links/cv.json
-)
+axc_embed_meta(${LINK_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/cv.json)

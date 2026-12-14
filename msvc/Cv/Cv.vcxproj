@@ -12,6 +12,13 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\..\links\cv\src\cv.cpp" />
+    <ClCompile Include="..\..\links\cv\src\cv_shape.cpp" />
+    <ClCompile Include="..\..\links\cv\src\cv_stat.cpp" />
+    <ClCompile Include="..\..\links\cv\src\cv_feat.cpp" />
+    <ClCompile Include="..\..\links\cv\src\cv_calib.cpp" />
+    <ClCompile Include="..\..\links\cv\src\cv_code.cpp" />
+    <ClCompile Include="..\..\links\cv\src\cv_xform.cpp" />
+    <ClCompile Include="$(IntDir)$(ProjectName)_meta.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
@@ -43,7 +50,9 @@
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="UserMacros">
+    <PythonExe Condition="'$(PythonExe)'==''">py -3</PythonExe>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <OutDir>$(SolutionDir)..\bin\</OutDir>
     <IntDir>$(SolutionDir)..\build\$(ProjectName)\$(Configuration)\</IntDir>
@@ -63,7 +72,7 @@
       <LanguageStandard>stdcpp17</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <AdditionalIncludeDirectories>$(SolutionDir)..\lib\alxlib\include\alxbase;$(SolutionDir)..\lib\alxlib\include\alxcore;$(SolutionDir)..\lib\alxlib\include\alxcomm;$(SolutionDir)..\lib\alxlib\include\alxscpt;$(SolutionDir)..\lib\opencv\win-x64\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)..\links\cv\include;$(SolutionDir)..\lib\alxlib\include\alxbase;$(SolutionDir)..\lib\alxlib\include\alxcore;$(SolutionDir)..\lib\alxlib\include\alxcomm;$(SolutionDir)..\lib\alxlib\include\alxscpt;$(SolutionDir)..\lib\opencv\win-x64\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4251;4819</DisableSpecificWarnings>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
@@ -71,13 +80,13 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>opencv_imgcodecs4140d.lib;opencv_imgproc4140d.lib;opencv_core4140d.lib;libjpeg-turbod.lib;libjasperd.lib;libpngd.lib;libtiffd.lib;libwebpd.lib;zlibd.lib;AlxBase.lib;AlxCore.lib;AlxComm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opencv_objdetect4140d.lib;opencv_calib3d4140d.lib;opencv_features2d4140d.lib;opencv_flann4140d.lib;opencv_photo4140d.lib;opencv_imgcodecs4140d.lib;opencv_imgproc4140d.lib;opencv_core4140d.lib;quircd.lib;libjpeg-turbod.lib;libjasperd.lib;libpngd.lib;libtiffd.lib;libwebpd.lib;zlibd.lib;AlxBase.lib;AlxCore.lib;AlxComm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)..\lib\opencv\win-x64\x64\vc18\staticlib;$(SolutionDir)..\lib\alxlib\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
-    <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)..\..\links\cv\cv.json" "$(OutDir)cv.json"</Command>
-      <Message>copy cv.json</Message>
-    </PostBuildEvent>
+    <PreBuildEvent>
+      <Command>$(PythonExe) "$(SolutionDir)..\tools\pack_meta.py" --cpp "$(IntDir)$(ProjectName)_meta.cpp" --hint "$(ProjectDir)..\..\links\cv\cv.json"</Command>
+      <Message>embed cv.json</Message>
+    </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
@@ -90,20 +99,20 @@
       <LanguageStandard>stdcpp17</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <AdditionalIncludeDirectories>$(SolutionDir)..\lib\alxlib\include\alxbase;$(SolutionDir)..\lib\alxlib\include\alxcore;$(SolutionDir)..\lib\alxlib\include\alxcomm;$(SolutionDir)..\lib\alxlib\include\alxscpt;$(SolutionDir)..\lib\opencv\win-x64\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)..\links\cv\include;$(SolutionDir)..\lib\alxlib\include\alxbase;$(SolutionDir)..\lib\alxlib\include\alxcore;$(SolutionDir)..\lib\alxlib\include\alxcomm;$(SolutionDir)..\lib\alxlib\include\alxscpt;$(SolutionDir)..\lib\opencv\win-x64\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4251;4819</DisableSpecificWarnings>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>opencv_imgcodecs4140.lib;opencv_imgproc4140.lib;opencv_core4140.lib;libjpeg-turbo.lib;libjasper.lib;libpng.lib;libtiff.lib;libwebp.lib;zlib.lib;AlxBase.lib;AlxCore.lib;AlxComm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opencv_objdetect4140.lib;opencv_calib3d4140.lib;opencv_features2d4140.lib;opencv_flann4140.lib;opencv_photo4140.lib;opencv_imgcodecs4140.lib;opencv_imgproc4140.lib;opencv_core4140.lib;quirc.lib;libjpeg-turbo.lib;libjasper.lib;libpng.lib;libtiff.lib;libwebp.lib;zlib.lib;AlxBase.lib;AlxCore.lib;AlxComm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)..\lib\opencv\win-x64\x64\vc18\staticlib;$(SolutionDir)..\lib\alxlib\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
-    <PostBuildEvent>
-      <Command>copy /Y "$(ProjectDir)..\..\links\cv\cv.json" "$(OutDir)cv.json"</Command>
-      <Message>copy cv.json</Message>
-    </PostBuildEvent>
+    <PreBuildEvent>
+      <Command>$(PythonExe) "$(SolutionDir)..\tools\pack_meta.py" --cpp "$(IntDir)$(ProjectName)_meta.cpp" --hint "$(ProjectDir)..\..\links\cv\cv.json"</Command>
+      <Message>embed cv.json</Message>
+    </PreBuildEvent>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

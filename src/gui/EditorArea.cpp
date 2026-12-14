@@ -1,8 +1,10 @@
 #include "EditorArea.h"
 
 #include "AsHighlighter.h"
+#include "EditorTheme.h"
 #include "HintProvider.h"
 #include "Icons.h"
+#include "ImageViewTab.h"
 #include "ScriptEditor.h"
 #include "Settings.h"
 #include "WelcomePage.h"
@@ -94,8 +96,8 @@ QList<EditorArea::OpenDoc> EditorArea::openDocuments() const {
         doc.title = tabText(i);
         doc.path = d.filePath.isEmpty() ? d.path : d.filePath;
         doc.dirty = d.dirty;
-        doc.readOnly = qobject_cast<ScriptEditor*>(d.editor) == nullptr;
-        doc.current = d.editor == currentWidget();
+        doc.readOnly = qobject_cast<ScriptEditor*>(d.widget) == nullptr;
+        doc.current = d.widget == currentWidget();
         out.append(doc);
     }
     return out;
@@ -108,8 +110,8 @@ void EditorArea::activateDocument(int _index) {
 }
 
 bool EditorArea::closeTab(int _index) {
-    QPlainTextEdit* ed = static_cast<QPlainTextEdit*>(widget(_index));
-    auto& doc = docOf(ed);
+    QWidget* w = widget(_index);
+    auto& doc = docOf(w);
     if (doc.dirty) {
         auto ret = QMessageBox::question(
             this, "未保存", QString("保存 %1 的更改？").arg(doc.path.isEmpty() ? tr("未命名文档") : doc.path),
@@ -122,7 +124,7 @@ bool EditorArea::closeTab(int _index) {
     }
     const QString closedPath = doc.path.isEmpty() ? QString() : QFileInfo(doc.path).absoluteFilePath();
     m_docs.removeAt(_index);
-    delete ed;
+    delete w;
     if (!closedPath.isEmpty() && m_watcher) {
         bool stillOpen = false;
         for (const auto& d : m_docs)
@@ -140,8 +142,8 @@ bool EditorArea::closeTab(int _index) {
 ScriptEditor* EditorArea::openFile(const QString& _path) {
     for (auto& doc : m_docs) {
         if (doc.path == _path) {
-            setCurrentWidget(doc.editor);
-            return qobject_cast<ScriptEditor*>(doc.editor);
+            setCurrentWidget(doc.widget);
+            return qobject_cast<ScriptEditor*>(doc.widget);
         }
     }
     ScriptEditor* ed = new ScriptEditor(this);
@@ -181,6 +183,30 @@ ScriptEditor* EditorArea::openFile(const QString& _path) {
     updateWelcome();
     emit documentsChanged();
     return ed;
+}
+
+bool EditorArea::openImage(const QString& _path) {
+    const QString abs = QFileInfo(_path).absoluteFilePath();
+    for (auto& doc : m_docs) {
+        if (!doc.path.isEmpty() && QFileInfo(doc.path).absoluteFilePath() == abs) {
+            setCurrentWidget(doc.widget);
+            return true;
+        }
+    }
+    auto* view = new ImageViewTab(this);
+    if (!view->loadFile(_path)) {
+        delete view;
+        return false;
+    }
+    m_docs.append({view, _path, {}, false});
+    const int idx = addTab(view, QFileInfo(_path).fileName());
+    setTabIcon(idx, gui::icons::fileIcon(QFileInfo(_path).suffix()));
+    setTabToolTip(idx, _path);
+    watchPath(_path);
+    setCurrentWidget(view);
+    updateWelcome();
+    emit documentsChanged();
+    return true;
 }
 
 ScriptEditor* EditorArea::newDocument() {
@@ -230,6 +256,15 @@ void EditorArea::openReadonly(const QString& _title, const QString& _text, ViewK
     view->setReadOnly(true);
     view->setLineWrapMode(QPlainTextEdit::NoWrap);
     view->setFont(QFont(Settings::editorFont(), Settings::editorFontSize())); // global editor font
+    {
+        const auto& th = theme::currentTheme();
+        QPalette pal = view->palette();
+        pal.setColor(QPalette::Base, th.bg0);
+        pal.setColor(QPalette::Text, th.fg1);
+        pal.setColor(QPalette::Highlight, th.selectionBg);
+        pal.setColor(QPalette::HighlightedText, th.selectionFg);
+        view->setPalette(pal);
+    }
     // content-type highlighter: AST dump / bytecode disassembly / JSON / plain text
     if (_kind == Ast)
         new AsAstHighlighter(view->document());
@@ -238,7 +273,7 @@ void EditorArea::openReadonly(const QString& _title, const QString& _text, ViewK
     else if (_kind == Json)
         new AsJsonHighlighter(view->document());
     Doc doc;
-    doc.editor = view;
+    doc.widget = view;
     doc.filePath = _filePath;
     m_docs.append(doc);
     const int idx = addTab(view, _title);
@@ -250,7 +285,7 @@ void EditorArea::openReadonly(const QString& _title, const QString& _text, ViewK
 }
 
 QString EditorArea::currentPath() {
-    auto* w = qobject_cast<QPlainTextEdit*>(currentWidget());
+    QWidget* w = currentWidget();
     if (!w) return QString();
     const auto& doc = docOf(w);
     return doc.filePath.isEmpty() ? doc.path : doc.filePath;
@@ -261,7 +296,7 @@ QString EditorArea::currentTabTitle() {
 }
 
 bool EditorArea::currentDirty() {
-    auto* w = qobject_cast<QPlainTextEdit*>(currentWidget());
+    QWidget* w = currentWidget();
     return w ? docOf(w).dirty : false;
 }
 
@@ -300,7 +335,7 @@ bool EditorArea::saveAll() {
     bool ok = true;
     for (int i = 0; i < m_docs.size(); ++i) {
         if (!m_docs[i].dirty) continue;
-        auto* ed = qobject_cast<ScriptEditor*>(m_docs[i].editor);
+        auto* ed = qobject_cast<ScriptEditor*>(m_docs[i].widget);
         if (!ed) continue;
         if (m_docs[i].path.isEmpty()) {
             setCurrentIndex(i);
@@ -325,29 +360,38 @@ bool EditorArea::closeCurrent() {
 void EditorArea::setHintProvider(HintProvider* _provider) {
     m_hints = _provider;
     for (auto& doc : m_docs)
-        if (auto* ed = qobject_cast<ScriptEditor*>(doc.editor)) ed->setHintProvider(_provider);
+        if (auto* ed = qobject_cast<ScriptEditor*>(doc.widget)) ed->setHintProvider(_provider);
 }
 
 QList<QPair<QString, QString>> EditorArea::hintDocuments() const {
     QList<QPair<QString, QString>> out;
     for (const auto& doc : m_docs)
-        if (auto* ed = qobject_cast<ScriptEditor*>(doc.editor)) out.append({doc.path, ed->toPlainText()});
+        if (auto* ed = qobject_cast<ScriptEditor*>(doc.widget)) out.append({doc.path, ed->toPlainText()});
     return out;
 }
 
 void EditorArea::clearExecutionLines() {
     for (auto& d : m_docs)
-        if (auto* ed = qobject_cast<ScriptEditor*>(d.editor)) ed->clearExecutionLine();
+        if (auto* ed = qobject_cast<ScriptEditor*>(d.widget)) ed->clearExecutionLine();
 }
 
 void EditorArea::applySettings() {
+    const auto& th = theme::currentTheme();
     for (auto& d : m_docs) {
-        if (auto* ed = qobject_cast<ScriptEditor*>(d.editor)) {
+        if (auto* ed = qobject_cast<ScriptEditor*>(d.widget)) {
             ed->applySettings();
-        } else { // read-only views follow the global editor font too
-            d.editor->setFont(QFont(Settings::editorFont(), Settings::editorFontSize()));
+        } else if (auto* view = qobject_cast<QPlainTextEdit*>(d.widget)) {
+            view->setFont(QFont(Settings::editorFont(), Settings::editorFontSize()));
+            QPalette pal = view->palette();
+            pal.setColor(QPalette::Base, th.bg0);
+            pal.setColor(QPalette::Text, th.fg1);
+            pal.setColor(QPalette::Highlight, th.selectionBg);
+            pal.setColor(QPalette::HighlightedText, th.selectionFg);
+            view->setPalette(pal);
+            if (auto* hl = view->document()->findChild<ThemedHighlighter*>()) hl->reloadTheme();
         }
     }
+    if (m_welcome) m_welcome->refreshRecent();
 }
 
 void EditorArea::dismissWelcome() {
@@ -355,9 +399,9 @@ void EditorArea::dismissWelcome() {
     updateWelcome();
 }
 
-EditorArea::Doc& EditorArea::docOf(QPlainTextEdit* _editor) {
+EditorArea::Doc& EditorArea::docOf(QWidget* _widget) {
     for (auto& doc : m_docs)
-        if (doc.editor == _editor) return doc;
+        if (doc.widget == _widget) return doc;
     static Doc s_fallback{nullptr, QString(), {}, false}; // unreachable
     return s_fallback;
 }
@@ -426,7 +470,12 @@ void EditorArea::onExternalFileChanged(const QString& _path) {
     watchPath(abs); // re-add after atomic save (delete + rename)
     for (auto& d : m_docs) {
         if (d.path.isEmpty() || QFileInfo(d.path).absoluteFilePath() != abs) continue;
-        auto* ed = qobject_cast<ScriptEditor*>(d.editor);
+        if (auto* img = qobject_cast<ImageViewTab*>(d.widget)) {
+            img->reload();
+            emit fileReloaded(abs);
+            continue;
+        }
+        auto* ed = qobject_cast<ScriptEditor*>(d.widget);
         if (!ed) continue;
         QFile f(abs);
         if (!f.open(QIODevice::ReadOnly)) continue;
@@ -441,9 +490,9 @@ void EditorArea::onExternalFileChanged(const QString& _path) {
     }
 }
 
-void EditorArea::updateTab(QPlainTextEdit* _editor) {
-    auto& doc = docOf(_editor);
-    int idx = indexOf(_editor);
+void EditorArea::updateTab(QWidget* _widget) {
+    auto& doc = docOf(_widget);
+    int idx = indexOf(_widget);
     if (idx < 0) return;
     QString title = QFileInfo(doc.path).fileName();
     if (title.isEmpty()) title = tabText(idx);

@@ -40,6 +40,7 @@ class QSpinBox;
 class QTreeWidget;
 class QTreeWidgetItem;
 class SearchPanel;
+class ShellConsole;
 class UiTerminal;
 class PerfChart;
 class PerfSampler;
@@ -116,8 +117,10 @@ private:
     void formatCurrent(); // engine prtfmt on the current doc
     void gotoLineDialog(); // Ctrl+G / click status bar row/col
     void openSearchInFiles(); // Ctrl+Shift+F → output dock search tab
-    void refreshBreakpointList(); // sync BreakpointStore → debug dock breakpoints tab
+    void refreshBreakpointList(); // sync scoped BreakpointStore → breakpoints dock
+    void updateStackAuxVisibility(); // hide modules/threads tabs when empty / single-threaded
     void logSys(const QString& _msg); // timestamped system log into the output dock
+    void clearAllBreakpoints(); // global clear with confirmation (settings button)
     void clearAllLogs(); // terminal + system log + session log files (the live one stays)
     void applySettingsFromConfig(); // settingsApplied — refresh fonts + action shortcuts
     void restoreLayout(); // window geometry only — docks wait for a file/folder
@@ -179,10 +182,16 @@ private:
     QTreeView* m_debugVars = nullptr; // debug dock: lazy variable tree
     VariablesModel* m_varsModel = nullptr;
     QList<ViewSlot> m_viewSlots; // fixed pool of kMaxViewSlots reusable view docks
+    QDockWidget* m_stackDock = nullptr; // call stack + conditional modules/threads
+    QTabWidget* m_stackAuxTabs = nullptr; // modules / threads tabs (hidden when unused)
+    bool m_hasModules = false;
+    bool m_hasMultiThreads = false;
     QTreeWidget* m_debugStack = nullptr; // call stack, innermost first
     QTreeWidget* m_debugTree = nullptr; // ent/link module tree
     QTreeWidget* m_threadTree = nullptr; // paused threads, main as the root
     QLabel* m_threadLabel = nullptr; // "N/M 已捕获"
+    QDockWidget* m_bpDock = nullptr; // scoped breakpoint manager dock
+    QLabel* m_bpHint = nullptr; // scope + count summary
     QTreeWidget* m_bpTree = nullptr; // breakpoint manager list
     bool m_bpRefreshing = false; // guard against itemChanged recursion
     EmbedWidget* m_debugBar = nullptr; // floating debug controls (run only)
@@ -192,6 +201,7 @@ private:
     QToolButton* m_skipTrapBtn = nullptr; // debug bar: skip/enable trap toggle
     QPlainTextEdit* m_sysLog = nullptr; // system log pane (output dock tab)
     SearchPanel* m_searchPanel = nullptr; // directory / open-files search tab
+    ShellConsole* m_shell = nullptr; // lightweight system shell tab
     QDockWidget* m_perfDock = nullptr; // CPU/memory charts dock
     PerfChart* m_perfCpu = nullptr;
     PerfChart* m_perfMem = nullptr;

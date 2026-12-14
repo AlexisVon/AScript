@@ -1,4 +1,5 @@
 #include "CompletionPopup.h"
+#include "EditorTheme.h"
 #include "QtCompat.h"
 
 #include <QGuiApplication>
@@ -11,32 +12,26 @@
 
 namespace {
 
-    // gruvbox palette — matches AsHighlighter / ScriptEditor
-    const QColor kBg(0x28, 0x28, 0x28);
-    const QColor kSel(0x50, 0x49, 0x45);
-    const QColor kDim(0xa8, 0x99, 0x84);
-
-    QColor kindColor(CompletionItemData::Kind _kind) {
+    QColor kindColor(CompletionItemData::Kind _kind, const theme::EditorPalette& _pal) {
         switch (_kind) {
-        case CompletionItemData::Extend: return QColor(0x8e, 0xc0, 0x7c); // aqua
+        case CompletionItemData::Extend: return _pal.extend;
         case CompletionItemData::Define:
-        case CompletionItemData::Literal: return QColor(0xfe, 0x80, 0x19); // orange
-        case CompletionItemData::Keyword: return QColor(0xfb, 0x49, 0x34); // red
-        case CompletionItemData::Builtin: return QColor(0xd3, 0x86, 0x9b); // purple
-        case CompletionItemData::Link: return QColor(0x8e, 0xc0, 0x7c); // green
-        case CompletionItemData::Import: return QColor(0x83, 0xa5, 0x98); // blue
-        case CompletionItemData::Enum: return QColor(0xb8, 0xbb, 0x26); // bright green (string literal)
-        default: return QColor(0xeb, 0xdb, 0xb2); // fg1 — variables
+        case CompletionItemData::Literal: return _pal.constant;
+        case CompletionItemData::Keyword: return _pal.keyword;
+        case CompletionItemData::Builtin: return _pal.builtin;
+        case CompletionItemData::Link: return _pal.extend;
+        case CompletionItemData::Import: return _pal.function;
+        case CompletionItemData::Enum: return _pal.string;
+        default: return _pal.fg1;
         }
     }
 
-    // source tag: link/import/base take distinct colors
-    QColor sourceColor(CompletionItemData::Kind _kind) {
+    QColor sourceColor(CompletionItemData::Kind _kind, const theme::EditorPalette& _pal) {
         switch (_kind) {
-        case CompletionItemData::Link: return QColor(0x8e, 0xc0, 0x7c);
-        case CompletionItemData::Import: return QColor(0x83, 0xa5, 0x98);
-        case CompletionItemData::Enum: return QColor(0xb8, 0xbb, 0x26);
-        default: return QColor(0xa8, 0x99, 0x84);
+        case CompletionItemData::Link: return _pal.extend;
+        case CompletionItemData::Import: return _pal.function;
+        case CompletionItemData::Enum: return _pal.string;
+        default: return _pal.fg4;
         }
     }
 
@@ -61,7 +56,8 @@ public:
 
     void paint(QPainter* _p, const QStyleOptionViewItem& _opt, const QModelIndex& _idx) const override {
         const auto d = _idx.data(Qt::UserRole).value<CompletionItemData>();
-        _p->fillRect(_opt.rect, (_opt.state & QStyle::State_Selected) ? kSel : kBg);
+        const auto& pal = theme::currentTheme();
+        _p->fillRect(_opt.rect, (_opt.state & QStyle::State_Selected) ? pal.selectionBg : pal.bg0);
         const int fmh = _opt.fontMetrics.height();
         const int twoLine = !d.desc.isEmpty();
         QRect line1 = _opt.rect.adjusted(8, 3, -8, twoLine ? -(fmh + 5) : -3);
@@ -70,24 +66,26 @@ public:
         QFont f = _opt.font;
         f.setBold(true);
         _p->setFont(f);
-        _p->setPen(kindColor(d.kind));
+        _p->setPen(kindColor(d.kind, pal));
         const int nameW = AXC_FONT_METRICS_TEXT_WIDTH(_p->fontMetrics(), d.name);
         _p->drawText(line1, Qt::AlignLeft | Qt::AlignVCenter, d.name);
         _p->setFont(_opt.font);
         int srcW = 0;
         if (!d.source.isEmpty()) {
             srcW = AXC_FONT_METRICS_TEXT_WIDTH(_opt.fontMetrics, d.source) + 12;
-            _p->setPen(sourceColor(d.kind));
+            _p->setPen(sourceColor(d.kind, pal));
             _p->drawText(line1, Qt::AlignRight | Qt::AlignVCenter, d.source);
         }
-        _p->setPen(kDim);
+        _p->setPen(pal.fg4);
         const int sigW = line1.width() - nameW - 8 - srcW;
         if (!d.sig.isEmpty() && sigW > 0)
             _p->drawText(QRect(line1.left() + nameW + 8, line1.top(), sigW, line1.height()),
                          Qt::AlignLeft | Qt::AlignVCenter, d.sig);
         _p->restore();
-        if (twoLine)
+        if (twoLine) {
+            _p->setPen(pal.fg4);
             _p->drawText(_opt.rect.adjusted(8, fmh + 5, -8, -3), Qt::AlignLeft | Qt::AlignVCenter, d.desc);
+        }
     }
 };
 
@@ -98,10 +96,7 @@ CompletionPopup::CompletionPopup(QWidget* _parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     setItemDelegate(new Delegate(this)); // per-item height: desc present → two rows
-    setStyleSheet(QStringLiteral(
-        "QListWidget { background: #282828; border: 1px solid #504945; }"
-        "QListWidget::item { padding: 0px; }"
-        "QListWidget::item:selected { background: #504945; }"));
+    applyTheme();
     hide();
 }
 
@@ -140,6 +135,15 @@ void CompletionPopup::showAt(const QPoint& _globalPos, const QList<CompletionIte
 CompletionItemData CompletionPopup::currentData() const {
     if (QListWidgetItem* it = currentItem()) return it->data(Qt::UserRole).value<CompletionItemData>();
     return {};
+}
+
+void CompletionPopup::applyTheme() {
+    const auto& pal = theme::currentTheme();
+    setStyleSheet(QStringLiteral(
+                      "QListWidget { background: %1; border: 1px solid %2; }"
+                      "QListWidget::item { padding: 0px; }"
+                      "QListWidget::item:selected { background: %3; }")
+                      .arg(pal.bg0.name(), pal.bg3.name(), pal.selectionBg.name()));
 }
 
 void CompletionPopup::mouseReleaseEvent(QMouseEvent* _ev) {

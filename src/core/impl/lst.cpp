@@ -52,7 +52,7 @@ namespace core {
             if (fw.size() < 3)
                 throw alx::script::script_exception{alx::script::error_type::ArgError,
                                                     "lst_insert: expected position and value"};
-            auto& l = as_lst(fw[0], "lst_insert lst");
+            auto& l = as_lst(fw.ref(0, "lst_insert lst: expected a variable"), "lst_insert lst");
             alx::int_64 p = as_int(fw[1], "lst_insert pos");
             if (p < 0) p = 0;
             if (p > static_cast<alx::int_64>(l.size())) p = static_cast<alx::int_64>(l.size());
@@ -65,7 +65,7 @@ namespace core {
         static void ext_remove(alx::script::fwrap& fw) {
             if (fw.size() < 2)
                 throw alx::script::script_exception{alx::script::error_type::ArgError, "lst_remove: expected position"};
-            auto& l = as_lst(fw[0], "lst_remove lst");
+            auto& l = as_lst(fw.ref(0, "lst_remove lst: expected a variable"), "lst_remove lst");
             alx::int_64 idx = as_int(fw[1], "lst_remove pos");
             if (idx >= 0 && idx < static_cast<alx::int_64>(l.size())) {
                 auto it = l.begin();
@@ -76,9 +76,10 @@ namespace core {
         }
 
         static void ext_merge(alx::script::fwrap& fw) {
-            auto& l = as_lst(fw[0], "lst_merge lst");
+            auto& slot = fw.ref(0, "lst_merge lst: expected a variable");
+            auto& l = as_lst(slot, "lst_merge lst");
             alx::variant& other = fw[1];
-            if (&other == &fw[0]) { // self-merge — snapshot, push-while-iterating is unsafe
+            if (&other == &slot) { // self-merge — snapshot, push-while-iterating is unsafe
                 alx::varlst tmp = l;
                 for (const auto& e : tmp) l.push_back(e);
             } else if (other.is<alx::varlst>()) {

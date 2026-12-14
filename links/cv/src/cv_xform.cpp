@@ -26,6 +26,11 @@ namespace axc_cv {
             return true;
         }
 
+        bool is_perspective(const cv::Matx33d& _m) {
+            const double eps = 1e-12;
+            return std::fabs(_m(2, 0)) > eps || std::fabs(_m(2, 1)) > eps || std::fabs(_m(2, 2) - 1.0) > eps;
+        }
+
         // Pixel centers span [0, W-1]; pixel coverage spans [-0.5, W-0.5].
         bool in_image_bounds(const cv::Point2d& _pt, const cv::Size& _sz) {
             const double eps = 1e-9;
@@ -228,6 +233,24 @@ namespace axc_cv {
         }
     }
 
+    void Xform::affine(const cv::Matx33d& _M, const cv::Size& _size, int _interp, const cv::Scalar& _fill) {
+        m_pending = _M * m_pending;
+        m_trace.append(_M, _size, true);
+        m_interp = _interp;
+        m_fill = _fill;
+        if (m_kind != PENDING_PERSPECTIVE) m_kind = PENDING_AFFINE;
+        m_ortho = ORTHO_NONE;
+    }
+
+    void Xform::perspective(const cv::Matx33d& _H, const cv::Size& _size, int _interp, const cv::Scalar& _fill) {
+        m_pending = _H * m_pending;
+        m_trace.append(_H, _size, true);
+        m_interp = _interp;
+        m_fill = _fill;
+        m_kind = PENDING_PERSPECTIVE;
+        m_ortho = ORTHO_NONE;
+    }
+
     cv::Mat Xform::commit() {
         if (m_kind != PENDING_NONE) {
             m_base = render_pending();
@@ -240,7 +263,7 @@ namespace axc_cv {
 
     cv::Mat Xform::apply_to(const cv::Mat& _src) const {
         cv::Mat out;
-        if (m_kind == PENDING_PERSPECTIVE) {
+        if (is_perspective(m_trace.coord())) {
             cv::warpPerspective(_src, out, m_trace.coord(), m_trace.size(), m_interp, cv::BORDER_CONSTANT, m_fill);
         } else {
             cv::warpAffine(_src, out, mat3x3_to_2x3(m_trace.coord()), m_trace.size(), m_interp, cv::BORDER_CONSTANT,
@@ -261,11 +284,12 @@ namespace axc_cv {
 
     void Xform::reset_coord() { m_trace.reset(m_trace.size()); }
 
-    cv::Mat Xform::rotate_mat(const cv::Mat& _src, double _angle_deg, int _interp, const cv::Scalar& _fill) {
+    cv::Mat Xform::rotate_mat(const cv::Mat& _src, double _angle_deg, int _interp, const cv::Scalar& _fill,
+                              int _border) {
         cv::Point2f center(static_cast<float>(_src.cols - 1) * 0.5f, static_cast<float>(_src.rows - 1) * 0.5f);
         cv::Mat rot2x3 = cv::getRotationMatrix2D(center, -_angle_deg, 1.0);
         cv::Mat out;
-        cv::warpAffine(_src, out, rot2x3, _src.size(), _interp, cv::BORDER_CONSTANT, _fill);
+        cv::warpAffine(_src, out, rot2x3, _src.size(), _interp, _border, _fill);
         return out;
     }
 

@@ -20,9 +20,4 @@ set_target_properties(${LINK_NAME} PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE
     INSTALL_RPATH "$ORIGIN/../alxlib"
 )
-set_property(TARGET ${LINK_NAME} APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/net.json)
-add_custom_command(TARGET ${LINK_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/net.json
-        ${CMAKE_SOURCE_DIR}/bin/links/net.json
-)
+axc_embed_meta(${LINK_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/net.json)

@@ -14,6 +14,7 @@
     <ClCompile Include="..\..\src\core\core.cpp" />
     <ClCompile Include="..\..\src\core\extend.cpp" />
     <ClCompile Include="..\..\src\core\inspect.cpp" />
+    <ClCompile Include="..\..\src\core\meta.cpp" />
     <ClCompile Include="..\..\src\core\project.cpp" />
     <ClCompile Include="..\..\src\core\res.cpp" />
     <ClCompile Include="..\..\src\core\impl\global.cpp" />
@@ -36,6 +37,7 @@
     <ClInclude Include="..\..\src\core\core.h" />
     <ClInclude Include="..\..\src\core\extend.h" />
     <ClInclude Include="..\..\src\core\inspect.h" />
+    <ClInclude Include="..\..\src\core\meta.h" />
     <ClInclude Include="..\..\src\core\project.h" />
     <ClInclude Include="..\..\src\core\res.h" />
     <ClInclude Include="..\..\src\core\impl\global.h" />

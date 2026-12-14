@@ -295,36 +295,56 @@ void LangRefDock::refreshLibraries() {
             it->setText(0, f.name);
             continue;
         }
-        int total = d->entries.size() + d->wildcard.size();
+        int total = d->entries.size() + d->wildcard.entries.size();
         for (auto ait = d->areas.constBegin(); ait != d->areas.constEnd(); ++ait)
-            total += ait.value().size();
+            total += ait.value().entries.size();
+        for (auto pit = d->prototypes.constBegin(); pit != d->prototypes.constEnd(); ++pit)
+            total += pit.value().entries.size();
         it->setText(0, total > 0 ? QStringLiteral("%1 (%2)").arg(f.name).arg(total) : f.name);
 
         for (const doc::Entry& e : d->entries) addSymbol(it, e);
         QStringList areaNames = d->areas.keys();
         areaNames.sort();
         for (const QString& area : areaNames) {
-            const QList<doc::Entry>& list = d->areas.value(area);
+            const doc::Area& a = d->areas.value(area);
             const int aid = m_libAreaHtml.size();
+            const QString sub = a.desc.isEmpty() ? QStringLiteral("%1 items").arg(a.entries.size()) : a.desc;
             m_libAreaHtml.append(doc::overviewHtml(
-                QStringLiteral("%1 — area: %2").arg(f.name, area),
-                QStringLiteral("%1 items").arg(list.size()), list));
+                QStringLiteral("%1 — area: %2").arg(f.name, area), sub, a.entries));
             auto* ai = new QTreeWidgetItem(it);
-            ai->setText(0, QStringLiteral("area: %1 (%2)").arg(area).arg(list.size()));
+            ai->setText(0, QStringLiteral("area: %1 (%2)").arg(area).arg(a.entries.size()));
+            if (!a.desc.isEmpty()) ai->setToolTip(0, a.desc);
             ai->setData(0, kKind, KLibArea);
             ai->setData(0, kData, aid);
-            for (const doc::Entry& e : list) addSymbol(ai, e);
+            for (const doc::Entry& e : a.entries) addSymbol(ai, e);
         }
-        if (!d->wildcard.isEmpty()) {
+        QStringList protoNames = d->prototypes.keys();
+        protoNames.sort();
+        for (const QString& proto : protoNames) {
+            const doc::Area& p = d->prototypes.value(proto);
             const int aid = m_libAreaHtml.size();
+            const QString sub = p.desc.isEmpty() ? QStringLiteral("%1 items").arg(p.entries.size()) : p.desc;
             m_libAreaHtml.append(doc::overviewHtml(
-                QStringLiteral("%1 — area: *").arg(f.name),
-                QStringLiteral("%1 items").arg(d->wildcard.size()), d->wildcard));
+                QStringLiteral("%1 — dynamic: %2").arg(f.name, proto), sub, p.entries));
             auto* ai = new QTreeWidgetItem(it);
-            ai->setText(0, QStringLiteral("area: * (%1)").arg(d->wildcard.size()));
+            ai->setText(0, QStringLiteral("dynamic: %1 (%2)").arg(proto).arg(p.entries.size()));
+            if (!p.desc.isEmpty()) ai->setToolTip(0, p.desc);
             ai->setData(0, kKind, KLibArea);
             ai->setData(0, kData, aid);
-            for (const doc::Entry& e : d->wildcard) addSymbol(ai, e);
+            for (const doc::Entry& e : p.entries) addSymbol(ai, e);
+        }
+        if (!d->wildcard.entries.isEmpty()) {
+            const int aid = m_libAreaHtml.size();
+            const QString sub = d->wildcard.desc.isEmpty()
+                                    ? QStringLiteral("%1 items").arg(d->wildcard.entries.size())
+                                    : d->wildcard.desc;
+            m_libAreaHtml.append(doc::overviewHtml(
+                QStringLiteral("%1 — area: *").arg(f.name), sub, d->wildcard.entries));
+            auto* ai = new QTreeWidgetItem(it);
+            ai->setText(0, QStringLiteral("area: * (%1)").arg(d->wildcard.entries.size()));
+            ai->setData(0, kKind, KLibArea);
+            ai->setData(0, kData, aid);
+            for (const doc::Entry& e : d->wildcard.entries) addSymbol(ai, e);
         }
     }
     if (files.isEmpty()) {

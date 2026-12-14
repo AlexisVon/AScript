@@ -1,5 +1,6 @@
 #include "WelcomePage.h"
 
+#include "EditorTheme.h"
 #include "Icons.h"
 #include "Settings.h"
 
@@ -24,9 +25,9 @@ WelcomePage::WelcomePage(QWidget* parent)
     titleFont.setPointSize(28);
     titleFont.setBold(true);
     title->setFont(titleFont);
-    title->setStyleSheet(QStringLiteral("color:#fbf1c7;background:transparent;"));
+    title->setProperty("role", QStringLiteral("title"));
     auto* subtitle = new QLabel(tr("脚本编辑器 / 调试器"), inner);
-    subtitle->setStyleSheet(QStringLiteral("color:#928374;background:transparent;"));
+    subtitle->setProperty("role", QStringLiteral("muted"));
 
     auto makeButton = [this, inner](const QString& _text, const QString& _icon) {
         auto* b = new QPushButton(gui::icons::load(_icon), _text, inner);
@@ -52,7 +53,7 @@ WelcomePage::WelcomePage(QWidget* parent)
     buttonRow->addStretch();
 
     auto* recentTitle = new QLabel(tr("最近打开"), inner);
-    recentTitle->setStyleSheet(QStringLiteral("color:#d5c4a1;background:transparent;"));
+    recentTitle->setProperty("role", QStringLiteral("secondary"));
     m_recent = new QListWidget(inner);
     m_recent->setFrameShape(QFrame::NoFrame);
     m_recent->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -64,7 +65,7 @@ WelcomePage::WelcomePage(QWidget* parent)
 
     auto* hint = new QLabel(
         tr("F5 调试运行 · Ctrl+F5 运行 · Ctrl+S 保存 · Alt+Shift+F 格式化"), inner);
-    hint->setStyleSheet(QStringLiteral("color:#665c54;background:transparent;"));
+    hint->setProperty("role", QStringLiteral("hint"));
 
     auto* innerLay = new QVBoxLayout(inner);
     innerLay->setContentsMargins(0, 0, 0, 0);
@@ -99,7 +100,7 @@ void WelcomePage::refreshRecent() {
     if (paths.isEmpty()) {
         auto* item = new QListWidgetItem(tr("暂无最近打开"), m_recent);
         item->setFlags(Qt::NoItemFlags);
-        item->setForeground(QColor(0x92, 0x83, 0x74));
+        item->setForeground(theme::currentTheme().gray);
         m_recent->setFixedHeight(34);
         return;
     }
@@ -121,7 +122,7 @@ void WelcomePage::refreshRecent() {
         auto* iconLabel = new QLabel(row);
         iconLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
         const QIcon ic = fi.isDir()
-                             ? gui::icons::load(QStringLiteral("folder"), QColor(0xfa, 0xbd, 0x2f))
+                             ? gui::icons::load(QStringLiteral("folder"), theme::currentTheme().warn)
                              : gui::icons::fileIcon(fi.suffix());
         iconLabel->setPixmap(ic.pixmap(18, 18));
         iconLabel->setFixedSize(20, 20);
@@ -132,10 +133,10 @@ void WelcomePage::refreshRecent() {
         textCol->setSpacing(0);
         auto* nameLabel = new QLabel(name, row);
         nameLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-        nameLabel->setStyleSheet(QStringLiteral("color:#ebdbb2;background:transparent;"));
+        nameLabel->setStyleSheet(QStringLiteral("background:transparent;"));
         auto* pathLabel = new QLabel(QDir::toNativeSeparators(path), row);
         pathLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-        pathLabel->setStyleSheet(QStringLiteral("color:#928374;background:transparent;"));
+        pathLabel->setProperty("role", QStringLiteral("muted"));
         QFont pathFont = pathLabel->font();
         pathFont.setPointSize(qMax(7, pathFont.pointSize() - 2));
         pathLabel->setFont(pathFont);

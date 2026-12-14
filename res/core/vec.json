@@ -65,6 +65,7 @@
           {
             "key": "vec",
             "type": "vec",
+            "ref": true,
             "desc": "vec to mutate (direct reference, zero-copy)"
           },
           {
@@ -87,6 +88,7 @@
           {
             "key": "vec",
             "type": "vec",
+            "ref": true,
             "desc": "vec to mutate (direct reference, zero-copy)"
           },
           {
@@ -104,6 +106,7 @@
           {
             "key": "vec",
             "type": "vec",
+            "ref": true,
             "desc": "vec to mutate (direct reference, zero-copy)"
           },
           {
@@ -123,6 +126,7 @@
           {
             "key": "vec",
             "type": "vec",
+            "ref": true,
             "desc": "vec to mutate (direct reference, zero-copy)"
           }
         ]
@@ -135,6 +139,7 @@
           {
             "key": "vec",
             "type": "vec",
+            "ref": true,
             "desc": "target vec (direct reference, zero-copy)"
           },
           {

@@ -1,6 +1,6 @@
 # Alexis Script 语言参考
 
-AScript 内置的脚本语言（底层引擎 AlxLib 2.1.0）。本文档描述语言本身与 AScript 提供的扩展函数（`$io_xxx` / `$sys_xxx` / `$math_xxx`）；引擎 C++ 接口、宿主 API 不在本文档范围。
+AScript 内置的脚本语言（底层引擎 AlxLib 2.2.0）。本文档描述语言本身与 AScript 提供的扩展函数（`$io_xxx` / `$sys_xxx` / `$math_xxx`）；引擎 C++ 接口、宿主 API 不在本文档范围。
 <div style="page-break-after: always;"></div>
 
 ---
@@ -181,7 +181,7 @@ bytes("48656C6C6F", "hex")  // decode hex
 bytes("SGVsbG8=", "base64") // decode base64
 ```
 
-支持编码：`utf8` / `utf8bom` / `gbk` / `utf16` / `utf16le` / `utf16lebom` / `utf16be` / `utf16bebom` / `hex` / `base64`。编码名大小写与分隔词随意——先折成"只留字母数字 + 小写"再匹配，`UTF-8` / `utf8` / `utf_8` / `utf 8` 等价；裸 `utf16` = `utf16le`（无 BOM）。未知名字 → `ConvError`，报错会列出最接近的 3 个候选与全部合法名字。
+支持编码：`utf8` / `utf8bom` / `gbk` / `utf16` / `utf16le` / `utf16lebom` / `utf16be` / `utf16bebom` / `hex` / `base64`。编码名大小写与分隔词随意——先折成"只留字母数字 + 小写"再匹配，`UTF-8` / `utf8` / `utf_8` / `utf 8` 等价；裸 `utf16` = `utf16le`（无 BOM）。未知名字 → `ConvError`，报错会列出最接近的 3 个候选与全部合法名字。解码（`hex`/`base64`/`utf16` 等）宽容处理：非法序列返回空/截断/替换输出而不抛异常。
 
 运算限制：仅 `==` / `!=` 逐字节比较，其余运算符 → `TypeError`。`[]` 索引/赋值可用，元素是 byte 值（int 0-255），与 string 同规则（§6.3）。
 
@@ -556,7 +556,7 @@ s = "hello"; s[1, 3] = "EL";  // → "hELlo"
 | 语义 | 说明 |
 |------|------|
 | `from` / `to` | 整数表达式，可为负、可为 `null`(=size) |
-| `step` | 默认 1，负步长反向遍历 |
+| `step` | 整数表达式或 `null`（默认 1）；非 int 抛 `TypeError`，负步长反向遍历 |
 | 越界 | IndexError（不 clamp） |
 | step=0 | ArgError |
 | 返回类型 | 同类型新容器（vec/lst/string/bytes），右值 |
@@ -614,7 +614,8 @@ a == b   a != b
 a < b    a > b    a <= b   a >= b
 ```
 
-- int↔float 自动互转后比较
+- int↔float 转为 `double` 后比较
+- `nan` 遵循 IEEE-754：`nan == nan` 为 `false`，`nan != nan` 为 `true`，有序比较均为 `false`
 - 同类型 `==`/`!=` 直接比较（vec/lst/map 逐元素、bytes 逐字节）；有序比较（`<` `>` `<=` `>=`）只覆盖 int/float/string，其余类型 → `TypeError`
 - `null`：仅支持 `==`/`!=`（`null == null` → true，与其他 `==`/`!=` → false/true，不抛异常）；比较不做转换（`null == 0` → false；转换函数才把 null 映射为各类型默认值，§5.2），不支持有序比较（`<` `>` `<=` `>=` 抛 `TypeError`）
 - 跨类型（含 string↔number）无法比较 → `TypeError`
@@ -622,9 +623,9 @@ a < b    a > b    a <= b   a >= b
 ## 7.3 逻辑
 
 ```js
-a && b   // 短路：a 为 falsy 不求 b
-a || b   // 短路：a 为 truthy 不求 b
-!a       // 逻辑非
+a && b   // 短路：a 为 falsy 不求 b；结果类型为 bool
+a || b   // 短路：a 为 truthy 不求 b；结果类型为 bool
+!a       // 逻辑非；结果类型为 bool
 ```
 
 ## 7.4 位运算
@@ -791,7 +792,7 @@ switch (x) {
 }
 ```
 
-无 fall-through，每个 case 自带 break 语义。case 内的显式 `break` 等价于 switch 的 return——仅退出 switch，不传播到外层循环。switch 嵌套在循环中时，case 内 `break` 不会跳出外层循环。
+无 fall-through，每个 case 自带 break 语义。case 内的显式 `break` 等价于 switch 的 return——仅退出 switch，不传播到外层循环。switch 嵌套在循环中时，case 内 `break` 不会跳出外层循环。主体与 `case` 表达式可为任意类型，按顺序以 `==` 比较（首个匹配生效，含重复标签）；`default` 可出现在任意位置，仅在无 `case` 匹配时执行。
 
 ## 8.6 break / continue / return
 
@@ -1061,6 +1062,11 @@ def outer() {
 ```
 
 - 参数缺省无默认值 → `ArgError`
+- **引用参数（`&x`）**：在形参名前加 `&`（如 `def swap(&a, &b)`）将形参直接绑定为调用方变量的别名（调用处不写 `&`；零拷贝；修改立即对调用方可见，包括异常展开前已发生的写入）。
+  - 引用参数不能有默认值（`def f(&x = 1)` 为编译错误），不支持局部引用变量（`var &r = x`）。
+  - 仅允许传入**裸变量名**（局部 `var`、形参含转发的 `&` 参数、闭包上值或当前模块顶层变量）。字面量、表达式、函数返回值、容器元素（`v[i]`、`m.k`）、跨模块路径（`mod.x`）、展开实参（`arr[]`、`map[]`）以及宿主纯值调用均抛 `ArgError`；传入函数或 link 区域抛 `TypeError`。
+  - 通过 `&` 参数修改容器（`def f(&v) { v[0] = 1; remove v[1]; }`）会直接修改调用方容器。
+  - 含任意 `&` 参数的函数不启用 TCO（尾位置自调用按普通调用执行，以保证调用方栈帧槽位存活）。
 - **调用次序**：实参按左到右求值（副作用次序确定），之后才跑被调方路径表达式、最后取地址——取址到调用之间不跑脚本代码，所以 `m.f(m = null)` 这类"实参丢弃被调方宿主"的形态干净报错；变量实参在**全部实参表达式求值完成后**统一读取（后位副作用对前置变量可见）：`f(x, x = 5)` 传入 `5`
 - **函数不可当值**：任何一次拷贝都被类型本身拒绝（`TypeError: function cannot be read as a value`）——绑定、容器、传给调用的表达式、def 形参、`type()` 实参一律如此；要调用就直接调（直接、`@`、或它所在表里的名字）。唯一的通道是**按引用、不按拷贝**：`$`/link 原生接受裸名实参为槽位指针
 - 调用目标是**求值表达式**且结果不可调用 → `NameError: not a function: <type>`；调用找不到函数 → `NameError: Undefined function: <name>`。点链调用里名字作为**数据**存在时改报 `not a function: <type>`；裸名调用只查函数，保持 `Undefined function`
@@ -1087,6 +1093,7 @@ def fib_tail(n, a, b) {
 
 约束：
 - 不支持互递归 TCO
+- 含引用参数（`&x`）的函数不启用 TCO（尾位置自调用按普通调用执行）
 - 函数名被局部遮蔽（`var f` / 参数 `f`）时**不构成自尾调用**：`return f(args)` 按当前绑定解析，绑定到可调用就调用它，不可调用报 `NameError`（与语句式 `f(args)` 一致）
 
 ### 9.3.2 参数展开 `expr[]`
@@ -1333,8 +1340,7 @@ import "math.axp" as math;    // 编译码
 ```
 
 - `as NAME` 强制，缺失即语法错误
-- 仅顶层出现
-- 别名冲突（同模块内已存在同名 var/def/link/import）→ `NameError`
+- 别名冲突（当前块内已存在同名 var/def/link/import）→ `NameError`
 - 同模块多次 import（不同 alias）合法：共享 def，数据隔离
 - 首次执行 body，后续跳过执行直接拷贝初始状态
 - 编译期可选 embed（`-c --embed`，见 §11.5）：import 在编译期递归解析嵌入；embed 模式下 link/env() 编译报错，import 解析不到编译报错，环 import 编译报错，import 的 .axp 必须无未解决依赖清单。产物自包含
