@@ -226,6 +226,12 @@ try {
 }
 
 try {
+    cv.shape.min_enclosing_triangle([[0, 0], [10, 0]]);
+} catch (e) {
+    $io_print("min_triangle_pts: %1\n", e.what);
+}
+
+try {
     cv.shape.fit_ellipse([[0, 0], [10, 0], [10, 10], [0, 10]]);
 } catch (e) {
     $io_print("fit_ellipse_pts: %1\n", e.what);

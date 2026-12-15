@@ -236,6 +236,30 @@ namespace {
         });
     }
 
+    void fn_min_enclosing_triangle(fwrap& _fw) {
+        guard("min_enclosing_triangle", [&] {
+            std::vector<cv::Point2f> pts = parse_points_2f(req(_fw, 0, "min_enclosing_triangle", "points"),
+                                                           "min_enclosing_triangle", "points", 3);
+            std::vector<cv::Point2f> tri;
+            double area = cv::minEnclosingTriangle(pts, tri);
+
+            alx::varvec vpts;
+            vpts.reserve(tri.size());
+            for (const cv::Point2f& p : tri) {
+                alx::varvec xy;
+                xy.reserve(2);
+                xy.push_back(alx::variant(static_cast<double>(p.x)));
+                xy.push_back(alx::variant(static_cast<double>(p.y)));
+                vpts.push_back(alx::variant(std::move(xy)));
+            }
+
+            alx::varmap out;
+            out["area"] = alx::variant(area);
+            out["points"] = alx::variant(std::move(vpts));
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
     void fn_fit_ellipse(fwrap& _fw) {
         guard("fit_ellipse", [&] {
             std::vector<cv::Point2f> pts = parse_points_2f(req(_fw, 0, "fit_ellipse", "points"),
@@ -710,6 +734,393 @@ namespace {
         });
     }
 
+    struct Seg2D {
+        double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+    };
+
+    Seg2D parse_seg_2d(const alx::variant& _v, const char* _fn, const char* _name) {
+        Seg2D s;
+        if (_v.is<alx::varmap>()) {
+            const alx::varmap& m = _v.to<alx::varmap>();
+            auto get = [&](const char* _k) -> double {
+                auto it = m.find(_k);
+                if (it == m.end())
+                    fail(_fn, std::string("'") + _name + "' missing '" + _k + "'", error_type::ArgError);
+                return num_val(*it->second, _fn, _name);
+            };
+            s.x1 = get("x1");
+            s.y1 = get("y1");
+            s.x2 = get("x2");
+            s.y2 = get("y2");
+        } else if (_v.is<alx::varvec>()) {
+            const alx::varvec& arr = _v.to<alx::varvec>();
+            if (arr.size() == 2) {
+                cv::Point2f p1 = parse_point_2f(arr[0], _fn, _name);
+                cv::Point2f p2 = parse_point_2f(arr[1], _fn, _name);
+                s.x1 = p1.x;
+                s.y1 = p1.y;
+                s.x2 = p2.x;
+                s.y2 = p2.y;
+            } else if (arr.size() == 4) {
+                s.x1 = num_val(arr[0], _fn, _name);
+                s.y1 = num_val(arr[1], _fn, _name);
+                s.x2 = num_val(arr[2], _fn, _name);
+                s.y2 = num_val(arr[3], _fn, _name);
+            } else {
+                fail(_fn, std::string("'") + _name + "' vec must be [[x1,y1],[x2,y2]] or [x1,y1,x2,y2]",
+                     error_type::ArgError);
+            }
+        } else {
+            fail(_fn, std::string("'") + _name + "' expected segment map or vec", error_type::TypeError);
+        }
+        return s;
+    }
+
+    struct Circle2D {
+        double cx = 0.0, cy = 0.0, r = 0.0;
+    };
+
+    Circle2D parse_circle_2d(const alx::variant& _v, const char* _fn, const char* _name) {
+        Circle2D c;
+        if (_v.is<alx::varmap>()) {
+            const alx::varmap& m = _v.to<alx::varmap>();
+            auto get2 = [&](const char* _k1, const char* _k2) -> double {
+                auto it = m.find(_k1);
+                if (it == m.end() && _k2) it = m.find(_k2);
+                if (it == m.end())
+                    fail(_fn, std::string("'") + _name + "' missing '" + _k1 + "'", error_type::ArgError);
+                return num_val(*it->second, _fn, _name);
+            };
+            c.cx = get2("cx", "x");
+            c.cy = get2("cy", "y");
+            c.r = get2("radius", "r");
+        } else if (_v.is<alx::varvec>()) {
+            const alx::varvec& arr = _v.to<alx::varvec>();
+            if (arr.size() != 3)
+                fail(_fn, std::string("'") + _name + "' vec must be [cx, cy, r]", error_type::ArgError);
+            c.cx = num_val(arr[0], _fn, _name);
+            c.cy = num_val(arr[1], _fn, _name);
+            c.r = num_val(arr[2], _fn, _name);
+        } else {
+            fail(_fn, std::string("'") + _name + "' expected circle map or [cx, cy, r]", error_type::TypeError);
+        }
+        if (c.r < 0.0) fail(_fn, std::string("'") + _name + "' radius must be >= 0", error_type::ArgError);
+        return c;
+    }
+
+    cv::RotatedRect parse_rotated_rect(const alx::variant& _v, const char* _fn, const char* _name) {
+        if (!_v.is<alx::varmap>())
+            fail(_fn, std::string("'") + _name + "' expected map {cx, cy, width, height, angle}",
+                 error_type::TypeError);
+        const alx::varmap& m = _v.to<alx::varmap>();
+        auto get = [&](const char* _k) -> float {
+            auto it = m.find(_k);
+            if (it == m.end())
+                fail(_fn, std::string("'") + _name + "' missing '" + _k + "'", error_type::ArgError);
+            return static_cast<float>(num_val(*it->second, _fn, _name));
+        };
+        float cx = get("cx");
+        float cy = get("cy");
+        float w = get("width");
+        float h = get("height");
+        float ang = get("angle");
+        if (w < 0.0f || h < 0.0f)
+            fail(_fn, std::string("'") + _name + "' width/height must be >= 0", error_type::ArgError);
+        return cv::RotatedRect(cv::Point2f(cx, cy), cv::Size2f(w, h), ang);
+    }
+
+    void fn_is_contour_convex(fwrap& _fw) {
+        guard("is_contour_convex", [&] {
+            std::vector<cv::Point2f> pts =
+                parse_points_2f(req(_fw, 0, "is_contour_convex", "points"), "is_contour_convex", "points", 3);
+            _fw.freturn(alx::variant(cv::isContourConvex(pts)));
+        });
+    }
+
+    void fn_rotated_rect_intersection(fwrap& _fw) {
+        guard("rotated_rect_intersection", [&] {
+            cv::RotatedRect r1 = parse_rotated_rect(req(_fw, 0, "rotated_rect_intersection", "rect1"),
+                                                    "rotated_rect_intersection", "rect1");
+            cv::RotatedRect r2 = parse_rotated_rect(req(_fw, 1, "rotated_rect_intersection", "rect2"),
+                                                    "rotated_rect_intersection", "rect2");
+            std::vector<cv::Point2f> inter;
+            int res = cv::rotatedRectangleIntersection(r1, r2, inter);
+            const char* tstr = "none";
+            if (res == cv::INTERSECT_PARTIAL) tstr = "partial";
+            else if (res == cv::INTERSECT_FULL) tstr = "full";
+
+            double inter_area = 0.0;
+            alx::varvec vpts;
+            if (res != cv::INTERSECT_NONE && inter.size() >= 3) {
+                std::vector<cv::Point2f> ordered;
+                cv::convexHull(inter, ordered, false, true);
+                inter_area = cv::contourArea(ordered);
+                vpts.reserve(ordered.size());
+                for (const cv::Point2f& p : ordered) {
+                    alx::varvec xy;
+                    xy.reserve(2);
+                    xy.push_back(alx::variant(static_cast<double>(p.x)));
+                    xy.push_back(alx::variant(static_cast<double>(p.y)));
+                    vpts.push_back(alx::variant(std::move(xy)));
+                }
+            }
+            double a1 = static_cast<double>(r1.size.width) * static_cast<double>(r1.size.height);
+            double a2 = static_cast<double>(r2.size.width) * static_cast<double>(r2.size.height);
+            double uni = a1 + a2 - inter_area;
+            double iou = uni > 1e-12 ? inter_area / uni : 0.0;
+
+            alx::varmap out;
+            out["kind"] = alx::variant(std::string(tstr));
+            out["area"] = alx::variant(inter_area);
+            out["iou"] = alx::variant(iou);
+            out["points"] = alx::variant(std::move(vpts));
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_clip_line(fwrap& _fw) {
+        guard("clip_line", [&] {
+            int w = dimension(_fw, 0, "clip_line", "width");
+            int h = dimension(_fw, 1, "clip_line", "height");
+            Line2D l = parse_line_2d(req(_fw, 2, "clip_line", "line"), "clip_line", "line");
+            double xmin = 0.0, ymin = 0.0, xmax = static_cast<double>(w - 1), ymax = static_cast<double>(h - 1);
+            double t0 = -1e18, t1 = 1e18;
+            auto clip = [&](double p, double q) -> bool {
+                if (std::fabs(p) < 1e-12) return q >= 0.0;
+                double r = q / p;
+                if (p < 0.0) {
+                    if (r > t1) return false;
+                    if (r > t0) t0 = r;
+                } else {
+                    if (r < t0) return false;
+                    if (r < t1) t1 = r;
+                }
+                return true;
+            };
+            bool ok = clip(-l.dx, l.x0 - xmin) && clip(l.dx, xmax - l.x0) &&
+                      clip(-l.dy, l.y0 - ymin) && clip(l.dy, ymax - l.y0);
+            alx::varmap out;
+            out["ok"] = alx::variant(ok);
+            if (ok) {
+                out["x1"] = alx::variant(l.x0 + t0 * l.dx);
+                out["y1"] = alx::variant(l.y0 + t0 * l.dy);
+                out["x2"] = alx::variant(l.x0 + t1 * l.dx);
+                out["y2"] = alx::variant(l.y0 + t1 * l.dy);
+            } else {
+                out["x1"] = alx::variant(0.0);
+                out["y1"] = alx::variant(0.0);
+                out["x2"] = alx::variant(0.0);
+                out["y2"] = alx::variant(0.0);
+            }
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_point_dist(fwrap& _fw) {
+        guard("point_dist", [&] {
+            cv::Point2f p1 = parse_point_2f(req(_fw, 0, "point_dist", "p1"), "point_dist", "p1");
+            cv::Point2f p2 = parse_point_2f(req(_fw, 1, "point_dist", "p2"), "point_dist", "p2");
+            _fw.freturn(alx::variant(std::hypot(static_cast<double>(p2.x - p1.x), static_cast<double>(p2.y - p1.y))));
+        });
+    }
+
+    void fn_point_seg_dist(fwrap& _fw) {
+        guard("point_seg_dist", [&] {
+            cv::Point2f pt = parse_point_2f(req(_fw, 0, "point_seg_dist", "pt"), "point_seg_dist", "pt");
+            Seg2D s = parse_seg_2d(req(_fw, 1, "point_seg_dist", "seg"), "point_seg_dist", "seg");
+            double dx = s.x2 - s.x1;
+            double dy = s.y2 - s.y1;
+            double len2 = dx * dx + dy * dy;
+            double t = 0.0;
+            if (len2 > 1e-12) {
+                t = ((static_cast<double>(pt.x) - s.x1) * dx + (static_cast<double>(pt.y) - s.y1) * dy) / len2;
+                if (t < 0.0) t = 0.0;
+                else if (t > 1.0) t = 1.0;
+            }
+            double cx = s.x1 + t * dx;
+            double cy = s.y1 + t * dy;
+            double d = std::hypot(static_cast<double>(pt.x) - cx, static_cast<double>(pt.y) - cy);
+            alx::varmap out;
+            out["dist"] = alx::variant(d);
+            out["x"] = alx::variant(cx);
+            out["y"] = alx::variant(cy);
+            out["t"] = alx::variant(t);
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_project_point_line(fwrap& _fw) {
+        guard("project_point_line", [&] {
+            cv::Point2f pt = parse_point_2f(req(_fw, 0, "project_point_line", "pt"), "project_point_line", "pt");
+            Line2D l = parse_line_2d(req(_fw, 1, "project_point_line", "line"), "project_point_line", "line");
+            double rx = static_cast<double>(pt.x) - l.x0;
+            double ry = static_cast<double>(pt.y) - l.y0;
+            double proj = rx * l.dx + ry * l.dy;
+            double fx = l.x0 + proj * l.dx;
+            double fy = l.y0 + proj * l.dy;
+            double d = std::hypot(static_cast<double>(pt.x) - fx, static_cast<double>(pt.y) - fy);
+            alx::varmap out;
+            out["x"] = alx::variant(fx);
+            out["y"] = alx::variant(fy);
+            out["dist"] = alx::variant(d);
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_intersect_segments(fwrap& _fw) {
+        guard("intersect_segments", [&] {
+            Seg2D a = parse_seg_2d(req(_fw, 0, "intersect_segments", "seg1"), "intersect_segments", "seg1");
+            Seg2D b = parse_seg_2d(req(_fw, 1, "intersect_segments", "seg2"), "intersect_segments", "seg2");
+            double adx = a.x2 - a.x1, ady = a.y2 - a.y1;
+            double bdx = b.x2 - b.x1, bdy = b.y2 - b.y1;
+            double alen = std::hypot(adx, ady);
+            double blen = std::hypot(bdx, bdy);
+            if (alen < 1e-12 || blen < 1e-12)
+                fail("intersect_segments", "segment has zero length", error_type::ArgError);
+            double det = adx * bdy - ady * bdx;
+            double dot = std::fabs((adx * bdx + ady * bdy) / (alen * blen));
+            if (dot > 1.0) dot = 1.0;
+            double angle_deg = std::acos(dot) * (180.0 / CV_PI);
+
+            alx::varmap out;
+            if (std::fabs(det) < 1e-12) {
+                out["ok"] = alx::variant(false);
+                out["x"] = alx::variant(0.0);
+                out["y"] = alx::variant(0.0);
+                out["angle"] = alx::variant(angle_deg);
+            } else {
+                double rx = b.x1 - a.x1, ry = b.y1 - a.y1;
+                double t = (rx * bdy - ry * bdx) / det;
+                double u = (rx * ady - ry * adx) / det;
+                bool hit = (t >= -1e-9 && t <= 1.0 + 1e-9 && u >= -1e-9 && u <= 1.0 + 1e-9);
+                out["ok"] = alx::variant(hit);
+                out["x"] = alx::variant(hit ? a.x1 + t * adx : 0.0);
+                out["y"] = alx::variant(hit ? a.y1 + t * ady : 0.0);
+                out["angle"] = alx::variant(angle_deg);
+            }
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_fit_circle(fwrap& _fw) {
+        guard("fit_circle", [&] {
+            std::vector<cv::Point2f> pts =
+                parse_points_2f(req(_fw, 0, "fit_circle", "points"), "fit_circle", "points", 3);
+            double mx = 0.0, my = 0.0;
+            for (const cv::Point2f& p : pts) {
+                mx += p.x;
+                my += p.y;
+            }
+            mx /= static_cast<double>(pts.size());
+            my /= static_cast<double>(pts.size());
+
+            // Centered Kasa least-squares circle fit
+            double suu = 0.0, suv = 0.0, svv = 0.0, suuu = 0.0, svvv = 0.0, suvv = 0.0, svuu = 0.0;
+            for (const cv::Point2f& p : pts) {
+                double u = static_cast<double>(p.x) - mx;
+                double v = static_cast<double>(p.y) - my;
+                suu += u * u;
+                suv += u * v;
+                svv += v * v;
+                suuu += u * u * u;
+                svvv += v * v * v;
+                suvv += u * v * v;
+                svuu += v * u * u;
+            }
+            double det = suu * svv - suv * suv;
+            if (std::fabs(det) < 1e-12)
+                fail("fit_circle", "points are collinear or degenerate", error_type::ArgError);
+            double rhs1 = 0.5 * (suuu + suvv);
+            double rhs2 = 0.5 * (svvv + svuu);
+            double uc = (rhs1 * svv - rhs2 * suv) / det;
+            double vc = (suu * rhs2 - suv * rhs1) / det;
+            double cx = mx + uc;
+            double cy = my + vc;
+            double r = std::sqrt(uc * uc + vc * vc + (suu + svv) / static_cast<double>(pts.size()));
+
+            double err2 = 0.0;
+            for (const cv::Point2f& p : pts) {
+                double dr = std::hypot(static_cast<double>(p.x) - cx, static_cast<double>(p.y) - cy) - r;
+                err2 += dr * dr;
+            }
+            double rms = std::sqrt(err2 / static_cast<double>(pts.size()));
+
+            alx::varmap out;
+            out["cx"] = alx::variant(cx);
+            out["cy"] = alx::variant(cy);
+            out["radius"] = alx::variant(r);
+            out["rms"] = alx::variant(rms);
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_intersect_line_circle(fwrap& _fw) {
+        guard("intersect_line_circle", [&] {
+            Line2D l = parse_line_2d(req(_fw, 0, "intersect_line_circle", "line"), "intersect_line_circle", "line");
+            Circle2D c =
+                parse_circle_2d(req(_fw, 1, "intersect_line_circle", "circle"), "intersect_line_circle", "circle");
+            double fx = l.x0 - c.cx;
+            double fy = l.y0 - c.cy;
+            double b = fx * l.dx + fy * l.dy;
+            double disc = b * b - (fx * fx + fy * fy - c.r * c.r);
+            alx::varvec out;
+            if (disc >= -1e-9) {
+                if (disc < 1e-9) {
+                    double t = -b;
+                    alx::varvec xy;
+                    xy.push_back(alx::variant(l.x0 + t * l.dx));
+                    xy.push_back(alx::variant(l.y0 + t * l.dy));
+                    out.push_back(alx::variant(std::move(xy)));
+                } else {
+                    double s = std::sqrt(disc);
+                    for (double t : {-b - s, -b + s}) {
+                        alx::varvec xy;
+                        xy.push_back(alx::variant(l.x0 + t * l.dx));
+                        xy.push_back(alx::variant(l.y0 + t * l.dy));
+                        out.push_back(alx::variant(std::move(xy)));
+                    }
+                }
+            }
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_intersect_circles(fwrap& _fw) {
+        guard("intersect_circles", [&] {
+            Circle2D c1 = parse_circle_2d(req(_fw, 0, "intersect_circles", "c1"), "intersect_circles", "c1");
+            Circle2D c2 = parse_circle_2d(req(_fw, 1, "intersect_circles", "c2"), "intersect_circles", "c2");
+            double dx = c2.cx - c1.cx;
+            double dy = c2.cy - c1.cy;
+            double d = std::hypot(dx, dy);
+            alx::varvec out;
+            if (d >= 1e-9 && d <= c1.r + c2.r + 1e-9 && d >= std::fabs(c1.r - c2.r) - 1e-9) {
+                double a = (c1.r * c1.r - c2.r * c2.r + d * d) / (2.0 * d);
+                double h2 = c1.r * c1.r - a * a;
+                double px = c1.cx + a * dx / d;
+                double py = c1.cy + a * dy / d;
+                if (h2 <= 1e-9) {
+                    alx::varvec xy;
+                    xy.push_back(alx::variant(px));
+                    xy.push_back(alx::variant(py));
+                    out.push_back(alx::variant(std::move(xy)));
+                } else {
+                    double h = std::sqrt(h2);
+                    double rx = -dy * (h / d);
+                    double ry = dx * (h / d);
+                    alx::varvec p1;
+                    p1.push_back(alx::variant(px + rx));
+                    p1.push_back(alx::variant(py + ry));
+                    alx::varvec p2;
+                    p2.push_back(alx::variant(px - rx));
+                    p2.push_back(alx::variant(py - ry));
+                    out.push_back(alx::variant(std::move(p1)));
+                    out.push_back(alx::variant(std::move(p2)));
+                }
+            }
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
 } // namespace
 
 namespace axc_cv {
@@ -721,6 +1132,7 @@ namespace axc_cv {
         _fw.bind("fit_line", fn_fit_line, "shape");
         _fw.bind("approx_poly", fn_approx_poly, "shape");
         _fw.bind("min_enclosing_circle", fn_min_enclosing_circle, "shape");
+        _fw.bind("min_enclosing_triangle", fn_min_enclosing_triangle, "shape");
         _fw.bind("fit_ellipse", fn_fit_ellipse, "shape");
         _fw.bind("match_template", fn_match_template, "shape");
         _fw.bind("contour_area", fn_contour_area, "shape");
@@ -737,6 +1149,16 @@ namespace axc_cv {
         _fw.bind("match_shapes", fn_match_shapes, "shape");
         _fw.bind("intersect_lines", fn_intersect_lines, "shape");
         _fw.bind("point_line_dist", fn_point_line_dist, "shape");
+        _fw.bind("is_contour_convex", fn_is_contour_convex, "shape");
+        _fw.bind("rotated_rect_intersection", fn_rotated_rect_intersection, "shape");
+        _fw.bind("clip_line", fn_clip_line, "shape");
+        _fw.bind("point_dist", fn_point_dist, "shape");
+        _fw.bind("point_seg_dist", fn_point_seg_dist, "shape");
+        _fw.bind("project_point_line", fn_project_point_line, "shape");
+        _fw.bind("intersect_segments", fn_intersect_segments, "shape");
+        _fw.bind("fit_circle", fn_fit_circle, "shape");
+        _fw.bind("intersect_line_circle", fn_intersect_line_circle, "shape");
+        _fw.bind("intersect_circles", fn_intersect_circles, "shape");
     }
 
 } // namespace axc_cv

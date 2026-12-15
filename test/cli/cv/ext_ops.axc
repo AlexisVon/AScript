@@ -1,0 +1,133 @@
+link "cv.so" as cv;
+
+// --- geom: hconcat, vconcat, paste, get_perspective_transform, transform_points, perspective_transform ---
+var a = cv.create(16, 12, "8uc3", 0xFF0000);
+var b = cv.create(20, 12, "8uc3", 0x00FF00);
+var hc = cv.geom.hconcat([a, b]);
+var hc_i = cv.info(hc);
+
+var c = cv.create(16, 8, "8uc3", 0x0000FF);
+var vc = cv.geom.vconcat([a, c]);
+var vc_i = cv.info(vc);
+
+var patch = cv.create(4, 4, "8uc3", 0xFFFFFF);
+var pmask = cv.create(4, 4, "8u", 0);
+cv.draw.rect(pmask, 1, 1, 2, 2, 0xFFFFFF, -1);
+var pasted = cv.geom.paste(a, patch, 2, 2, pmask);
+var px_in = cv.get_pixel(pasted, 3, 3);
+var px_out = cv.get_pixel(pasted, 2, 2);
+
+var M = cv.geom.get_affine_transform([[0, 0], [10, 0], [0, 10]], [[5, 2], [25, 2], [5, 22]]);
+var tp = cv.geom.transform_points([[1, 2], [3, 4]], M);
+var H = cv.geom.get_perspective_transform([[0, 0], [10, 0], [10, 10], [0, 10]],
+                                          [[1, 1], [21, 1], [21, 21], [1, 21]]);
+var pp = cv.geom.perspective_transform([[5, 5]], H);
+
+if (hc_i.width == 36 && hc_i.height == 12 && vc_i.width == 16 && vc_i.height == 20 &&
+    px_in[0] == 255 && px_out[2] == 255 &&
+    $math_round(tp[0][0]) == 7.0 && $math_round(tp[0][1]) == 6.0 &&
+    $vec_size(H) == 9 && $math_round(pp[0][0]) == 11.0 && $math_round(pp[0][1]) == 11.0) {
+    $io_print("ext_geom: ok\n");
+}
+
+// --- color: apply_colormap ---
+var g8 = cv.create(16, 16, "8u", 128);
+var cm = cv.color.apply_colormap(g8, "turbo");
+var cm_i = cv.info(cm);
+if (cm_i.mat_type == "8uc3" && cm_i.width == 16 && cm_i.height == 16) {
+    $io_print("ext_color: ok\n");
+}
+
+// --- draw: marker, arrowed_line, text_size ---
+var canvas = cv.create(64, 64, "8uc3", 0x000000);
+cv.draw.marker(canvas, 32, 32, 0x00FF00, "cross", 12, 1);
+cv.draw.arrowed_line(canvas, 5, 5, 50, 20, 0xFF0000, 1, 0.2);
+var ts = cv.draw.text_size("Hello", 1.0, 1, "simplex");
+var mpx = cv.get_pixel(canvas, 32, 32);
+if (mpx[1] == 255 && ts.width > 0 && ts.height > 0 && ts.baseline >= 0) {
+    $io_print("ext_draw: ok\n");
+}
+
+// --- arith: add_weighted, sqrt, pow, log, exp ---
+var f1 = cv.create(8, 8, "32f");
+cv.set_pixel(f1, 0, 0, 4.0);
+var f2 = cv.create(8, 8, "32f");
+cv.set_pixel(f2, 0, 0, 2.0);
+var aw = cv.arith.add_weighted(f1, 1.5, f2, -0.5, 1.0);
+var sq = cv.arith.sqrt(f1);
+var pw = cv.arith.pow(f2, 3.0);
+var lg = cv.arith.log(f1);
+var ex = cv.arith.exp(lg);
+if ($math_abs(cv.get_pixel(aw, 0, 0) - 6.0) < 1e-4 &&
+    $math_abs(cv.get_pixel(sq, 0, 0) - 2.0) < 1e-4 &&
+    $math_abs(cv.get_pixel(pw, 0, 0) - 8.0) < 1e-4 &&
+    $math_abs(cv.get_pixel(ex, 0, 0) - 4.0) < 1e-3) {
+    $io_print("ext_arith: ok\n");
+}
+
+// --- filter & morph: dft_shift, edge_preserving, detail_enhance, seamless_clone, grabcut ---
+var sh_in = cv.create(8, 8, "8u", 0);
+cv.set_pixel(sh_in, 0, 0, 255);
+var sh_out = cv.filter.dft_shift(sh_in);
+var sh_back = cv.filter.dft_shift(sh_out);
+
+var photo_img = cv.create(48, 48, "8uc3", 0x406080);
+cv.draw.rect(photo_img, 14, 14, 20, 20, 0xE0C040, -1);
+var ep = cv.filter.edge_preserving(photo_img, "recursive", 30.0, 0.4);
+var de = cv.filter.detail_enhance(photo_img, 10.0, 0.15);
+var sc_src = cv.create(12, 12, "8uc3", 0xFFFFFF);
+var sc_mask = cv.create(12, 12, "8u", 255);
+var sc = cv.filter.seamless_clone(sc_src, photo_img, sc_mask, 24, 24, "normal");
+var gc = cv.morph.grabcut(photo_img, [10, 10, 28, 28], 2);
+
+var ep_i = cv.info(ep);
+var de_i = cv.info(de);
+var sc_i = cv.info(sc);
+var gc_i = cv.info(gc);
+
+if (cv.get_pixel(sh_out, 4, 4) == 255 && cv.get_pixel(sh_back, 0, 0) == 255 &&
+    ep_i.mat_type == "8uc3" && de_i.mat_type == "8uc3" &&
+    sc_i.mat_type == "8uc3" && gc_i.mat_type == "8uc1") {
+    $io_print("ext_filter_morph: ok\n");
+}
+
+// --- stat: sum, integral, kmeans ---
+var s_img = cv.create(4, 4, "8uc3", 0x010203);
+var s_val = cv.stat.sum(s_img);
+var ig = cv.stat.integral(cv.create(4, 4, "8u", 0x020202), "64f");
+var ig_i = cv.info(ig);
+var km = cv.stat.kmeans([[0, 0], [1, 0], [0, 1], [10, 10], [11, 10], [10, 11]], 2, 3, 50, 0.01);
+if ($vec_size(s_val) == 3 && $math_round(s_val[0]) == 48.0 && $math_round(s_val[2]) == 16.0 &&
+    ig_i.width == 5 && ig_i.height == 5 && $math_round(cv.get_pixel(ig, 4, 4)) == 32.0 &&
+    $vec_size(km.labels) == 6 && $vec_size(km.centers) == 2 && km.labels[0] == km.labels[1] &&
+    km.labels[0] != km.labels[3]) {
+    $io_print("ext_stat: ok\n");
+}
+
+// --- shape: 2D geometry & contour helpers ---
+var cvx_ok = cv.shape.is_contour_convex([[0, 0], [10, 0], [10, 10], [0, 10]]);
+var cvx_no = cv.shape.is_contour_convex([[0, 0], [10, 0], [5, 5], [10, 10], [0, 10]]);
+var rri = cv.shape.rotated_rect_intersection(
+    map{"cx": 10, "cy": 10, "width": 10, "height": 10, "angle": 0},
+    map{"cx": 15, "cy": 10, "width": 10, "height": 10, "angle": 0});
+var cl = cv.shape.clip_line(100, 100, map{"vx": 1, "vy": 0, "x0": 50, "y0": 25});
+var pd = cv.shape.point_dist([0, 0], [3, 4]);
+var psd = cv.shape.point_seg_dist([12, 3], [[0, 0], [10, 0]]);
+var ppl = cv.shape.project_point_line([3, 4], map{"x1": 0, "y1": 0, "x2": 10, "y2": 0});
+var iseg1 = cv.shape.intersect_segments([[0, 0], [10, 10]], [[0, 10], [10, 0]]);
+var iseg2 = cv.shape.intersect_segments([[0, 0], [2, 0]], [[5, -1], [5, 1]]);
+var fc = cv.shape.fit_circle([[15, 10], [5, 10], [10, 15], [10, 5]]);
+var ilc = cv.shape.intersect_line_circle(map{"x1": 0, "y1": 10, "x2": 20, "y2": 10}, [10, 10, 5]);
+var icc = cv.shape.intersect_circles([0, 0, 5], [6, 0, 5]);
+
+if (cvx_ok && !cvx_no && rri.kind == "partial" && $math_abs(rri.area - 50.0) < 1e-3 &&
+    $math_abs(rri.iou - 50.0 / 150.0) < 1e-3 &&
+    cl.ok && $math_abs(cl.x1 - 0.0) < 1e-3 && $math_abs(cl.x2 - 99.0) < 1e-3 &&
+    $math_abs(pd - 5.0) < 1e-6 &&
+    $math_abs(psd.x - 10.0) < 1e-6 && $math_abs(psd.t - 1.0) < 1e-6 &&
+    $math_abs(ppl.x - 3.0) < 1e-6 && $math_abs(ppl.y - 0.0) < 1e-6 && $math_abs(ppl.dist - 4.0) < 1e-6 &&
+    iseg1.ok && $math_abs(iseg1.x - 5.0) < 1e-6 && $math_abs(iseg1.angle - 90.0) < 1e-3 && !iseg2.ok &&
+    $math_abs(fc.cx - 10.0) < 1e-3 && $math_abs(fc.cy - 10.0) < 1e-3 && $math_abs(fc.radius - 5.0) < 1e-3 &&
+    $vec_size(ilc) == 2 && $vec_size(icc) == 2) {
+    $io_print("ext_shape_geom: ok\n");
+}

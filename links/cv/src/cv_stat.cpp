@@ -275,6 +275,96 @@ namespace {
         });
     }
 
+    void fn_sum(fwrap& _fw) {
+        guard("sum", [&] {
+            cv::Mat* m = image(_fw, 0, "sum", "img");
+            if (m->channels() > 4) fail("sum", "'img' must have 1 to 4 channels", error_type::ArgError);
+            cv::Scalar s = cv::sum(*m);
+            alx::varvec out;
+            out.reserve(static_cast<size_t>(m->channels()));
+            for (int c = 0; c < m->channels(); c++) out.push_back(alx::variant(s[c]));
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_integral(fwrap& _fw) {
+        guard("integral", [&] {
+            cv::Mat* m = image(_fw, 0, "integral", "img");
+            int sdepth = optional_depth(_fw, 1, "integral", "dtype", CV_64F);
+            if (sdepth != CV_32S && sdepth != CV_32F && sdepth != CV_64F)
+                fail("integral", "'dtype' must be 32s, 32f, or 64f", error_type::ArgError);
+            cv::Mat out;
+            cv::integral(*m, out, sdepth);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_kmeans(fwrap& _fw) {
+        guard("kmeans", [&] {
+            const alx::variant& dv = req(_fw, 0, "kmeans", "data");
+            cv::Mat samples;
+            if (dv.is<alx::anyptr>()) {
+                cv::Mat* m = image(_fw, 0, "kmeans", "data");
+                cv::Mat f;
+                if (m->depth() == CV_32F) f = *m;
+                else m->convertTo(f, CV_32F);
+                samples = f.reshape(1, m->rows * m->cols);
+                if (!samples.isContinuous()) samples = samples.clone();
+            } else if (dv.is<alx::varvec>()) {
+                const alx::varvec& rows = dv.to<alx::varvec>();
+                if (rows.empty()) fail("kmeans", "'data' must not be empty", error_type::ArgError);
+                if (!rows[0].is<alx::varvec>())
+                    fail("kmeans", "'data' expected 2D vec of numbers", error_type::TypeError);
+                size_t dims = rows[0].to<alx::varvec>().size();
+                if (dims == 0) fail("kmeans", "'data' feature dimension must be > 0", error_type::ArgError);
+                samples.create(static_cast<int>(rows.size()), static_cast<int>(dims), CV_32F);
+                for (size_t r = 0; r < rows.size(); r++) {
+                    if (!rows[r].is<alx::varvec>())
+                        fail("kmeans", "'data' row expected vec of numbers", error_type::TypeError);
+                    const alx::varvec& row = rows[r].to<alx::varvec>();
+                    if (row.size() != dims)
+                        fail("kmeans", "'data' rows must have identical length", error_type::ArgError);
+                    float* dst = samples.ptr<float>(static_cast<int>(r));
+                    for (size_t c = 0; c < dims; c++) dst[c] = static_cast<float>(num_val(row[c], "kmeans", "data"));
+                }
+            } else {
+                fail("kmeans", "'data' expected image handle or 2D vec", error_type::TypeError);
+            }
+
+            int k = positive_int(_fw, 1, "kmeans", "k");
+            if (k > samples.rows) fail("kmeans", "'k' must not exceed sample count", error_type::ArgError);
+            int attempts = positive_int_or(_fw, 2, "kmeans", "attempts", 3);
+            int max_iter = positive_int_or(_fw, 3, "kmeans", "max_iter", 100);
+            double eps = number_or(_fw, 4, "kmeans", "eps", 0.1);
+            if (!std::isfinite(eps) || eps < 0.0) fail("kmeans", "'eps' must be >= 0", error_type::ArgError);
+
+            cv::Mat labels, centers;
+            cv::TermCriteria crit(cv::TermCriteria::EPS | cv::TermCriteria::MAX_ITER, max_iter, eps);
+            double compact = cv::kmeans(samples, k, labels, crit, attempts, cv::KMEANS_PP_CENTERS, centers);
+
+            alx::varvec vlabels;
+            vlabels.reserve(static_cast<size_t>(labels.rows));
+            for (int i = 0; i < labels.rows; i++)
+                vlabels.push_back(alx::variant(static_cast<alx::int_64>(labels.at<int>(i, 0))));
+
+            alx::varvec vcenters;
+            vcenters.reserve(static_cast<size_t>(centers.rows));
+            for (int r = 0; r < centers.rows; r++) {
+                alx::varvec crow;
+                crow.reserve(static_cast<size_t>(centers.cols));
+                const float* cp = centers.ptr<float>(r);
+                for (int c = 0; c < centers.cols; c++) crow.push_back(alx::variant(static_cast<double>(cp[c])));
+                vcenters.push_back(alx::variant(std::move(crow)));
+            }
+
+            alx::varmap out;
+            out["compactness"] = alx::variant(compact);
+            out["labels"] = alx::variant(std::move(vlabels));
+            out["centers"] = alx::variant(std::move(vcenters));
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
 } // namespace
 
 namespace axc_cv {
@@ -288,6 +378,9 @@ namespace axc_cv {
         _fw.bind("compare_hist", fn_compare_hist, "stat");
         _fw.bind("reduce", fn_reduce, "stat");
         _fw.bind("find_peaks", fn_find_peaks, "stat");
+        _fw.bind("sum", fn_sum, "stat");
+        _fw.bind("integral", fn_integral, "stat");
+        _fw.bind("kmeans", fn_kmeans, "stat");
     }
 
 } // namespace axc_cv

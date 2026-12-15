@@ -216,6 +216,9 @@ $io_print("approx_poly: n=%1\n", $vec_size(ap));
 var mc = cv.shape.min_enclosing_circle([[0, 0], [10, 0], [10, 10], [0, 10]]);
 $io_print("min_circle: c=%1,%2 r=%3\n", $math_round(mc.cx), $math_round(mc.cy), $math_round(mc.radius));
 
+var mt_tri = cv.shape.min_enclosing_triangle([[0, 0], [10, 0], [0, 10]]);
+$io_print("min_triangle: n=%1 area=%2\n", $vec_size(mt_tri.points), $math_round(mt_tri.area));
+
 var epts = [[20, 10], [27, 13], [30, 20], [27, 27], [20, 30], [13, 27], [10, 20], [13, 13]];
 var el = cv.shape.fit_ellipse(epts);
 $io_print("fit_ellipse: c=%1,%2 sz=%3x%4\n",

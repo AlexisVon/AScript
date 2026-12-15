@@ -795,6 +795,135 @@ namespace {
         });
     }
 
+    std::vector<cv::Mat> parse_image_list(fwrap& _fw, size_t _i, const char* _fn, const char* _name) {
+        const alx::variant& v = req(_fw, _i, _fn, _name);
+        if (!v.is<alx::varvec>()) fail(_fn, std::string("'") + _name + "' expected vec of images", error_type::TypeError);
+        const alx::varvec& arr = v.to<alx::varvec>();
+        if (arr.empty()) fail(_fn, std::string("'") + _name + "' must not be empty", error_type::ArgError);
+        std::vector<cv::Mat> imgs;
+        imgs.reserve(arr.size());
+        for (const alx::variant& elem : arr) {
+            if (!elem.is<alx::anyptr>())
+                fail(_fn, std::string("'") + _name + "' element expected image handle", error_type::TypeError);
+            cv::Mat* m = alx::anyptr_ex<cv::Mat>::as(elem.to<alx::anyptr>());
+            if (!m) fail(_fn, std::string("'") + _name + "' element is not a cv image handle", error_type::TypeError);
+            if (m->empty()) fail(_fn, std::string("'") + _name + "' contains an empty image", error_type::ArgError);
+            imgs.push_back(*m);
+        }
+        return imgs;
+    }
+
+    void fn_hconcat(fwrap& _fw) {
+        guard("hconcat", [&] {
+            std::vector<cv::Mat> imgs = parse_image_list(_fw, 0, "hconcat", "images");
+            for (size_t i = 1; i < imgs.size(); i++) {
+                if (imgs[i].rows != imgs[0].rows || imgs[i].type() != imgs[0].type())
+                    fail("hconcat", "all images must share height and type", error_type::ArgError);
+            }
+            cv::Mat out;
+            cv::hconcat(imgs, out);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_vconcat(fwrap& _fw) {
+        guard("vconcat", [&] {
+            std::vector<cv::Mat> imgs = parse_image_list(_fw, 0, "vconcat", "images");
+            for (size_t i = 1; i < imgs.size(); i++) {
+                if (imgs[i].cols != imgs[0].cols || imgs[i].type() != imgs[0].type())
+                    fail("vconcat", "all images must share width and type", error_type::ArgError);
+            }
+            cv::Mat out;
+            cv::vconcat(imgs, out);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_paste(fwrap& _fw) {
+        guard("paste", [&] {
+            cv::Mat* dst = image(_fw, 0, "paste", "dst");
+            cv::Mat* src = image(_fw, 1, "paste", "src");
+            std::int64_t x = integer(_fw, 2, "paste", "x");
+            std::int64_t y = integer(_fw, 3, "paste", "y");
+            if (dst->type() != src->type())
+                fail("paste", "'dst' and 'src' must have the same type", error_type::ArgError);
+            if (x < 0 || y < 0 || x + src->cols > dst->cols || y + src->rows > dst->rows)
+                fail("paste", "source region out of destination bounds", error_type::ArgError);
+            cv::Mat* mask = nullptr;
+            if (_fw.size() > 4 && !_fw[4].null()) {
+                mask = image(_fw, 4, "paste", "mask");
+                require_8uc1(*mask, "paste", "mask");
+                if (mask->size() != src->size())
+                    fail("paste", "'mask' size must match 'src'", error_type::ArgError);
+            }
+            cv::Mat out = dst->clone();
+            cv::Mat roi = out(cv::Rect(static_cast<int>(x), static_cast<int>(y), src->cols, src->rows));
+            if (mask) src->copyTo(roi, *mask);
+            else src->copyTo(roi);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_get_perspective_transform(fwrap& _fw) {
+        guard("get_perspective_transform", [&] {
+            std::vector<cv::Point2f> src =
+                parse_points_2f(req(_fw, 0, "get_perspective_transform", "src"), "get_perspective_transform", "src", 4);
+            std::vector<cv::Point2f> dst =
+                parse_points_2f(req(_fw, 1, "get_perspective_transform", "dst"), "get_perspective_transform", "dst", 4);
+            if (src.size() != 4 || dst.size() != 4)
+                fail("get_perspective_transform", "expected exactly 4 source and 4 destination points",
+                     error_type::ArgError);
+            cv::Mat h = cv::getPerspectiveTransform(src.data(), dst.data());
+            alx::varvec out;
+            out.reserve(9);
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) out.push_back(alx::variant(h.at<double>(r, c)));
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_transform_points(fwrap& _fw) {
+        guard("transform_points", [&] {
+            std::vector<cv::Point2f> pts =
+                parse_points_2f(req(_fw, 0, "transform_points", "points"), "transform_points", "points", 1);
+            cv::Matx33d m33 = parse_affine_M(_fw, 1, "transform_points");
+            cv::Matx23d m23(m33(0, 0), m33(0, 1), m33(0, 2), m33(1, 0), m33(1, 1), m33(1, 2));
+            std::vector<cv::Point2f> dst;
+            cv::transform(pts, dst, m23);
+            alx::varvec out;
+            out.reserve(dst.size());
+            for (const cv::Point2f& p : dst) {
+                alx::varvec xy;
+                xy.reserve(2);
+                xy.push_back(alx::variant(static_cast<double>(p.x)));
+                xy.push_back(alx::variant(static_cast<double>(p.y)));
+                out.push_back(alx::variant(std::move(xy)));
+            }
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
+    void fn_perspective_transform(fwrap& _fw) {
+        guard("perspective_transform", [&] {
+            std::vector<cv::Point2f> pts =
+                parse_points_2f(req(_fw, 0, "perspective_transform", "points"), "perspective_transform", "points", 1);
+            size_t next_idx = 0;
+            cv::Matx33d h = parse_perspective_H(_fw, 1, "perspective_transform", next_idx);
+            std::vector<cv::Point2f> dst;
+            cv::perspectiveTransform(pts, dst, h);
+            alx::varvec out;
+            out.reserve(dst.size());
+            for (const cv::Point2f& p : dst) {
+                alx::varvec xy;
+                xy.reserve(2);
+                xy.push_back(alx::variant(static_cast<double>(p.x)));
+                xy.push_back(alx::variant(static_cast<double>(p.y)));
+                out.push_back(alx::variant(std::move(xy)));
+            }
+            _fw.freturn(alx::variant(std::move(out)));
+        });
+    }
+
     // --- trace & xform area ---
     void fn_map_point(fwrap& _fw) {
         guard("map_point", [&] {
@@ -1213,6 +1342,36 @@ namespace {
         });
     }
 
+    int colormap_of(const char* _s, const char* _fn) {
+        if (std::strcmp(_s, "turbo") == 0) return cv::COLORMAP_TURBO;
+        if (std::strcmp(_s, "jet") == 0) return cv::COLORMAP_JET;
+        if (std::strcmp(_s, "viridis") == 0) return cv::COLORMAP_VIRIDIS;
+        if (std::strcmp(_s, "inferno") == 0) return cv::COLORMAP_INFERNO;
+        if (std::strcmp(_s, "plasma") == 0) return cv::COLORMAP_PLASMA;
+        if (std::strcmp(_s, "magma") == 0) return cv::COLORMAP_MAGMA;
+        if (std::strcmp(_s, "hot") == 0) return cv::COLORMAP_HOT;
+        if (std::strcmp(_s, "cool") == 0) return cv::COLORMAP_COOL;
+        if (std::strcmp(_s, "rainbow") == 0) return cv::COLORMAP_RAINBOW;
+        if (std::strcmp(_s, "bone") == 0) return cv::COLORMAP_BONE;
+        if (std::strcmp(_s, "ocean") == 0) return cv::COLORMAP_OCEAN;
+        if (std::strcmp(_s, "hsv") == 0) return cv::COLORMAP_HSV;
+        if (std::strcmp(_s, "parula") == 0) return cv::COLORMAP_PARULA;
+        if (std::strcmp(_s, "twilight") == 0) return cv::COLORMAP_TWILIGHT;
+        fail(_fn, std::string("unknown colormap '") + _s + "'", error_type::ArgError);
+    }
+
+    void fn_apply_colormap(fwrap& _fw) {
+        guard("apply_colormap", [&] {
+            cv::Mat* m = image(_fw, 0, "apply_colormap", "img");
+            if (m->depth() != CV_8U || (m->channels() != 1 && m->channels() != 3))
+                fail("apply_colormap", "'img' must be 8u 1- or 3-channel", error_type::ArgError);
+            int cmap = colormap_of(text_or(_fw, 1, "apply_colormap", "colormap", "turbo"), "apply_colormap");
+            cv::Mat out;
+            cv::applyColorMap(*m, out, cmap);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
     // --- filters ---
     void fn_blur(fwrap& _fw) {
         guard("blur", [&] {
@@ -1497,6 +1656,83 @@ namespace {
         });
     }
 
+    void fn_dft_shift(fwrap& _fw) {
+        guard("dft_shift", [&] {
+            cv::Mat* m = image(_fw, 0, "dft_shift", "img");
+            int rows = m->rows;
+            int cols = m->cols;
+            int cy = rows / 2;
+            int cx = cols / 2;
+            int ry = rows - cy;
+            int rx = cols - cx;
+            cv::Mat out(rows, cols, m->type());
+            (*m)(cv::Rect(0, 0, cx, cy)).copyTo(out(cv::Rect(rx, ry, cx, cy)));
+            (*m)(cv::Rect(cx, 0, rx, cy)).copyTo(out(cv::Rect(0, ry, rx, cy)));
+            (*m)(cv::Rect(0, cy, cx, ry)).copyTo(out(cv::Rect(rx, 0, cx, ry)));
+            (*m)(cv::Rect(cx, cy, rx, ry)).copyTo(out(cv::Rect(0, 0, rx, ry)));
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_edge_preserving(fwrap& _fw) {
+        guard("edge_preserving", [&] {
+            cv::Mat* m = image(_fw, 0, "edge_preserving", "img");
+            if (m->type() != CV_8UC3) fail("edge_preserving", "'img' must be 8uc3", error_type::ArgError);
+            const char* f_str = text_or(_fw, 1, "edge_preserving", "flags", "recursive");
+            int flags = cv::RECURS_FILTER;
+            if (std::strcmp(f_str, "recursive") == 0) flags = cv::RECURS_FILTER;
+            else if (std::strcmp(f_str, "normconv") == 0) flags = cv::NORMCONV_FILTER;
+            else fail("edge_preserving", std::string("unknown flags '") + f_str + "'", error_type::ArgError);
+            double sigma_s = number_or(_fw, 2, "edge_preserving", "sigma_s", 60.0);
+            double sigma_r = number_or(_fw, 3, "edge_preserving", "sigma_r", 0.4);
+            if (!std::isfinite(sigma_s) || sigma_s < 0.0 || sigma_s > 200.0 || !std::isfinite(sigma_r) ||
+                sigma_r < 0.0 || sigma_r > 1.0)
+                fail("edge_preserving", "sigma_s must be in [0,200], sigma_r in [0,1]", error_type::ArgError);
+            cv::Mat out;
+            cv::edgePreservingFilter(*m, out, flags, static_cast<float>(sigma_s), static_cast<float>(sigma_r));
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_detail_enhance(fwrap& _fw) {
+        guard("detail_enhance", [&] {
+            cv::Mat* m = image(_fw, 0, "detail_enhance", "img");
+            if (m->type() != CV_8UC3) fail("detail_enhance", "'img' must be 8uc3", error_type::ArgError);
+            double sigma_s = number_or(_fw, 1, "detail_enhance", "sigma_s", 10.0);
+            double sigma_r = number_or(_fw, 2, "detail_enhance", "sigma_r", 0.15);
+            if (!std::isfinite(sigma_s) || sigma_s < 0.0 || sigma_s > 200.0 || !std::isfinite(sigma_r) ||
+                sigma_r < 0.0 || sigma_r > 1.0)
+                fail("detail_enhance", "sigma_s must be in [0,200], sigma_r in [0,1]", error_type::ArgError);
+            cv::Mat out;
+            cv::detailEnhance(*m, out, static_cast<float>(sigma_s), static_cast<float>(sigma_r));
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_seamless_clone(fwrap& _fw) {
+        guard("seamless_clone", [&] {
+            cv::Mat* src = image(_fw, 0, "seamless_clone", "src");
+            cv::Mat* dst = image(_fw, 1, "seamless_clone", "dst");
+            cv::Mat* mask = image(_fw, 2, "seamless_clone", "mask");
+            if (src->type() != CV_8UC3 || dst->type() != CV_8UC3)
+                fail("seamless_clone", "'src' and 'dst' must be 8uc3", error_type::ArgError);
+            require_8uc1(*mask, "seamless_clone", "mask");
+            if (mask->size() != src->size())
+                fail("seamless_clone", "'mask' size must match 'src'", error_type::ArgError);
+            int cx = static_cast<int>(integer(_fw, 3, "seamless_clone", "cx"));
+            int cy = static_cast<int>(integer(_fw, 4, "seamless_clone", "cy"));
+            const char* mode_str = text_or(_fw, 5, "seamless_clone", "mode", "normal");
+            int mode = cv::NORMAL_CLONE;
+            if (std::strcmp(mode_str, "normal") == 0) mode = cv::NORMAL_CLONE;
+            else if (std::strcmp(mode_str, "mixed") == 0) mode = cv::MIXED_CLONE;
+            else if (std::strcmp(mode_str, "monochrome") == 0) mode = cv::MONOCHROME_TRANSFER;
+            else fail("seamless_clone", std::string("unknown mode '") + mode_str + "'", error_type::ArgError);
+            cv::Mat out;
+            cv::seamlessClone(*src, *dst, *mask, cv::Point(cx, cy), out, mode);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
     // --- morphology ---
     void fn_erode(fwrap& _fw) {
         guard("erode", [&] {
@@ -1637,6 +1873,49 @@ namespace {
         });
     }
 
+    void fn_grabcut(fwrap& _fw) {
+        guard("grabcut", [&] {
+            cv::Mat* m = image(_fw, 0, "grabcut", "img");
+            if (m->type() != CV_8UC3) fail("grabcut", "'img' must be 8uc3", error_type::ArgError);
+            const alx::variant& rv = req(_fw, 1, "grabcut", "rect");
+            cv::Rect rect;
+            if (rv.is<alx::varvec>()) {
+                const alx::varvec& arr = rv.to<alx::varvec>();
+                if (arr.size() != 4) fail("grabcut", "'rect' vec must have 4 elements [x,y,w,h]", error_type::ArgError);
+                rect = cv::Rect(static_cast<int>(num_val(arr[0], "grabcut", "rect")),
+                                static_cast<int>(num_val(arr[1], "grabcut", "rect")),
+                                static_cast<int>(num_val(arr[2], "grabcut", "rect")),
+                                static_cast<int>(num_val(arr[3], "grabcut", "rect")));
+            } else if (rv.is<alx::varmap>()) {
+                const alx::varmap& mp = rv.to<alx::varmap>();
+                auto get_k = [&](const char* k1, const char* k2) {
+                    auto it = mp.find(k1);
+                    if (it == mp.end() && k2) it = mp.find(k2);
+                    if (it == mp.end()) fail("grabcut", std::string("'rect' missing '") + k1 + "'", error_type::ArgError);
+                    return static_cast<int>(num_val(*it->second, "grabcut", "rect"));
+                };
+                rect = cv::Rect(get_k("x", nullptr), get_k("y", nullptr), get_k("width", "w"), get_k("height", "h"));
+            } else {
+                fail("grabcut", "'rect' expected [x,y,w,h] or {x,y,width,height}", error_type::TypeError);
+            }
+            if (rect.width <= 0 || rect.height <= 0 || rect.x < 0 || rect.y < 0 ||
+                rect.x + rect.width > m->cols || rect.y + rect.height > m->rows)
+                fail("grabcut", "'rect' out of image bounds", error_type::ArgError);
+            int iter = positive_int_or(_fw, 2, "grabcut", "iterations", 5);
+            cv::Mat mask(m->size(), CV_8UC1, cv::Scalar(cv::GC_BGD));
+            cv::Mat bgd, fgd;
+            cv::grabCut(*m, mask, rect, bgd, fgd, iter, cv::GC_INIT_WITH_RECT);
+            cv::Mat out(m->size(), CV_8UC1);
+            for (int r = 0; r < mask.rows; r++) {
+                const uchar* sp = mask.ptr<uchar>(r);
+                uchar* dp = out.ptr<uchar>(r);
+                for (int c = 0; c < mask.cols; c++)
+                    dp[c] = (sp[c] == cv::GC_FGD || sp[c] == cv::GC_PR_FGD) ? 255 : 0;
+            }
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
     // --- drawing: all mutate the handle in place and return it ---
     void fn_line(fwrap& _fw) {
         guard("line", [&] {
@@ -1765,6 +2044,68 @@ namespace {
             for (const alx::variant& poly : list) polys.push_back(parse_points_2i(poly, "contours", "contours", 1));
             cv::drawContours(*m, polys, static_cast<int>(index), c, thickness, line_type);
             _fw.freturn(_fw[0]);
+        });
+    }
+
+    int marker_type_of(const char* _s, const char* _fn) {
+        if (std::strcmp(_s, "cross") == 0) return cv::MARKER_CROSS;
+        if (std::strcmp(_s, "tilted_cross") == 0) return cv::MARKER_TILTED_CROSS;
+        if (std::strcmp(_s, "star") == 0) return cv::MARKER_STAR;
+        if (std::strcmp(_s, "diamond") == 0) return cv::MARKER_DIAMOND;
+        if (std::strcmp(_s, "square") == 0) return cv::MARKER_SQUARE;
+        if (std::strcmp(_s, "triangle_up") == 0) return cv::MARKER_TRIANGLE_UP;
+        if (std::strcmp(_s, "triangle_down") == 0) return cv::MARKER_TRIANGLE_DOWN;
+        fail(_fn, std::string("unknown marker type '") + _s + "'", error_type::ArgError);
+    }
+
+    void fn_marker(fwrap& _fw) {
+        guard("marker", [&] {
+            cv::Mat* m = image(_fw, 0, "marker", "img");
+            int x = static_cast<int>(integer(_fw, 1, "marker", "x"));
+            int y = static_cast<int>(integer(_fw, 2, "marker", "y"));
+            cv::Scalar c = color_of(integer(_fw, 3, "marker", "color"), m->channels(), "marker", "color");
+            int mtype = marker_type_of(text_or(_fw, 4, "marker", "type", "cross"), "marker");
+            int size = positive_int_or(_fw, 5, "marker", "size", 20);
+            int thickness = positive_int_or(_fw, 6, "marker", "thickness", 1);
+            int line_type = static_cast<int>(integer_or(_fw, 7, "marker", "line_type", 8));
+            cv::drawMarker(*m, cv::Point(x, y), c, mtype, size, thickness, line_type);
+            _fw.freturn(_fw[0]);
+        });
+    }
+
+    void fn_arrowed_line(fwrap& _fw) {
+        guard("arrowed_line", [&] {
+            cv::Mat* m = image(_fw, 0, "arrowed_line", "img");
+            int x1 = static_cast<int>(integer(_fw, 1, "arrowed_line", "x1"));
+            int y1 = static_cast<int>(integer(_fw, 2, "arrowed_line", "y1"));
+            int x2 = static_cast<int>(integer(_fw, 3, "arrowed_line", "x2"));
+            int y2 = static_cast<int>(integer(_fw, 4, "arrowed_line", "y2"));
+            cv::Scalar c = color_of(integer(_fw, 5, "arrowed_line", "color"), m->channels(), "arrowed_line", "color");
+            int thickness = positive_int_or(_fw, 6, "arrowed_line", "thickness", 1);
+            double tip = number_or(_fw, 7, "arrowed_line", "tip_length", 0.1);
+            if (!std::isfinite(tip) || tip <= 0.0)
+                fail("arrowed_line", "'tip_length' must be positive", error_type::ArgError);
+            int line_type = static_cast<int>(integer_or(_fw, 8, "arrowed_line", "line_type", 8));
+            cv::arrowedLine(*m, cv::Point(x1, y1), cv::Point(x2, y2), c, thickness, line_type, 0, tip);
+            _fw.freturn(_fw[0]);
+        });
+    }
+
+    void fn_text_size(fwrap& _fw) {
+        guard("text_size", [&] {
+            const std::string& s = text(_fw, 0, "text_size", "text");
+            double scale = number(_fw, 1, "text_size", "scale");
+            if (!std::isfinite(scale) || scale <= 0.0)
+                fail("text_size", "'scale' must be positive", error_type::ArgError);
+            int thickness = positive_int_or(_fw, 2, "text_size", "thickness", 1);
+            int font = font_of(text_or(_fw, 3, "text_size", "font", "simplex"), "text_size");
+            int baseline = 0;
+            cv::Size sz = cv::getTextSize(s, font, scale, thickness, &baseline);
+            alx::varmap out;
+            out["width"] = alx::variant(static_cast<alx::int_64>(sz.width));
+            out["height"] = alx::variant(static_cast<alx::int_64>(sz.height));
+            out["baseline"] = alx::variant(static_cast<alx::int_64>(baseline));
+            _fw.freturn(alx::variant(std::move(out)));
         });
     }
 
@@ -1999,6 +2340,65 @@ namespace {
         });
     }
 
+    void fn_add_weighted(fwrap& _fw) {
+        guard("add_weighted", [&] {
+            cv::Mat* a = image(_fw, 0, "add_weighted", "a");
+            double alpha = number(_fw, 1, "add_weighted", "alpha");
+            cv::Mat* b = image(_fw, 2, "add_weighted", "b");
+            double beta = number(_fw, 3, "add_weighted", "beta");
+            double gamma = number_or(_fw, 4, "add_weighted", "gamma", 0.0);
+            int dtype = optional_depth(_fw, 5, "add_weighted", "dtype", -1);
+            if (a->size() != b->size() || a->channels() != b->channels())
+                fail("add_weighted", "'a' and 'b' must share size and channels", error_type::ArgError);
+            cv::Mat out;
+            cv::addWeighted(*a, alpha, *b, beta, gamma, out, dtype);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_sqrt(fwrap& _fw) {
+        guard("sqrt", [&] {
+            cv::Mat* m = image(_fw, 0, "sqrt", "img");
+            if (m->depth() != CV_32F && m->depth() != CV_64F)
+                fail("sqrt", "'img' must be 32f or 64f", error_type::ArgError);
+            cv::Mat out;
+            cv::sqrt(*m, out);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_pow(fwrap& _fw) {
+        guard("pow", [&] {
+            cv::Mat* m = image(_fw, 0, "pow", "img");
+            double power = number(_fw, 1, "pow", "power");
+            cv::Mat out;
+            cv::pow(*m, power, out);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_log(fwrap& _fw) {
+        guard("log", [&] {
+            cv::Mat* m = image(_fw, 0, "log", "img");
+            if (m->depth() != CV_32F && m->depth() != CV_64F)
+                fail("log", "'img' must be 32f or 64f", error_type::ArgError);
+            cv::Mat out;
+            cv::log(*m, out);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
+    void fn_exp(fwrap& _fw) {
+        guard("exp", [&] {
+            cv::Mat* m = image(_fw, 0, "exp", "img");
+            if (m->depth() != CV_32F && m->depth() != CV_64F)
+                fail("exp", "'img' must be 32f or 64f", error_type::ArgError);
+            cv::Mat out;
+            cv::exp(*m, out);
+            _fw.freturn(wrap(std::move(out)));
+        });
+    }
+
     // --- debug view: the engine asks for a one-line summary and a displayable frame ---
     std::string view_desc(const alx::anyptr& _h) {
         try {
@@ -2161,6 +2561,12 @@ extern "C"
     _fw.bind("remap", fn_remap, "geom");
     _fw.bind("warp_polar", fn_warp_polar, "geom");
     _fw.bind("copy_make_border", fn_copy_make_border, "geom");
+    _fw.bind("hconcat", fn_hconcat, "geom");
+    _fw.bind("vconcat", fn_vconcat, "geom");
+    _fw.bind("paste", fn_paste, "geom");
+    _fw.bind("get_perspective_transform", fn_get_perspective_transform, "geom");
+    _fw.bind("transform_points", fn_transform_points, "geom");
+    _fw.bind("perspective_transform", fn_perspective_transform, "geom");
 
     _fw.bind("cvt_color", fn_cvt_color, "color");
     _fw.bind("threshold", fn_threshold, "color");
@@ -2172,6 +2578,7 @@ extern "C"
     _fw.bind("clahe", fn_clahe, "color");
     _fw.bind("lut", fn_lut, "color");
     _fw.bind("equalize_hist", fn_equalize_hist, "color");
+    _fw.bind("apply_colormap", fn_apply_colormap, "color");
 
     _fw.bind("blur", fn_blur, "filter");
     _fw.bind("gaussian_blur", fn_gaussian_blur, "filter");
@@ -2188,6 +2595,10 @@ extern "C"
     _fw.bind("idft", fn_idft, "filter");
     _fw.bind("inpaint", fn_inpaint, "filter");
     _fw.bind("denoise_nlm", fn_denoise_nlm, "filter");
+    _fw.bind("dft_shift", fn_dft_shift, "filter");
+    _fw.bind("edge_preserving", fn_edge_preserving, "filter");
+    _fw.bind("detail_enhance", fn_detail_enhance, "filter");
+    _fw.bind("seamless_clone", fn_seamless_clone, "filter");
 
     _fw.bind("erode", fn_erode, "morph");
     _fw.bind("dilate", fn_dilate, "morph");
@@ -2195,6 +2606,7 @@ extern "C"
     _fw.bind("distance_transform", fn_distance_transform, "morph");
     _fw.bind("watershed", fn_watershed, "morph");
     _fw.bind("flood_fill", fn_flood_fill, "morph");
+    _fw.bind("grabcut", fn_grabcut, "morph");
 
     _fw.bind("line", fn_line, "draw");
     _fw.bind("rect", fn_rect, "draw");
@@ -2204,6 +2616,9 @@ extern "C"
     _fw.bind("polylines", fn_polylines, "draw");
     _fw.bind("fill_poly", fn_fill_poly, "draw");
     _fw.bind("contours", fn_draw_contours, "draw");
+    _fw.bind("marker", fn_marker, "draw");
+    _fw.bind("arrowed_line", fn_arrowed_line, "draw");
+    _fw.bind("text_size", fn_text_size, "draw");
 
     _fw.bind("add", fn_add, "arith");
     _fw.bind("subtract", fn_subtract, "arith");
@@ -2223,6 +2638,11 @@ extern "C"
     _fw.bind("max", fn_max, "arith");
     _fw.bind("copy_masked", fn_copy_masked, "arith");
     _fw.bind("compare", fn_compare, "arith");
+    _fw.bind("add_weighted", fn_add_weighted, "arith");
+    _fw.bind("sqrt", fn_sqrt, "arith");
+    _fw.bind("pow", fn_pow, "arith");
+    _fw.bind("log", fn_log, "arith");
+    _fw.bind("exp", fn_exp, "arith");
 
     axc_cv::register_shape(_fw);
     axc_cv::register_stat(_fw);

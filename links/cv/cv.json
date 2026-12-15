@@ -989,6 +989,138 @@
               "desc": "padded image"
             }
           }
+        ],
+        "hconcat": [
+          {
+            "desc": "horizontally concatenate images sharing height and type",
+            "param": [
+              {
+                "key": "images",
+                "type": "vec",
+                "desc": "non-empty vec of image handles"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "concatenated image"
+            }
+          }
+        ],
+        "vconcat": [
+          {
+            "desc": "vertically concatenate images sharing width and type",
+            "param": [
+              {
+                "key": "images",
+                "type": "vec",
+                "desc": "non-empty vec of image handles"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "concatenated image"
+            }
+          }
+        ],
+        "paste": [
+          {
+            "desc": "clone dst and copy src into ROI at (x, y) with optional mask",
+            "param": [
+              {
+                "key": "dst",
+                "type": "image",
+                "desc": "destination image"
+              },
+              {
+                "key": "src",
+                "type": "image",
+                "desc": "source image"
+              },
+              {
+                "key": "x",
+                "type": "int",
+                "desc": "left"
+              },
+              {
+                "key": "y",
+                "type": "int",
+                "desc": "top"
+              },
+              {
+                "key": "mask",
+                "type": "image|null",
+                "optional": true,
+                "desc": "optional 8uc1 mask matching src"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "new composite image"
+            }
+          }
+        ],
+        "get_perspective_transform": [
+          {
+            "desc": "compute 3x3 homography from 4 point pairs",
+            "param": [
+              {
+                "key": "src",
+                "type": "vec",
+                "desc": "4 source points [[x,y] x4]"
+              },
+              {
+                "key": "dst",
+                "type": "vec",
+                "desc": "4 destination points [[x,y] x4]"
+              }
+            ],
+            "ret": {
+              "type": "vec",
+              "desc": "9-element homography matrix"
+            }
+          }
+        ],
+        "transform_points": [
+          {
+            "desc": "apply 2x3 affine matrix to 2D points",
+            "param": [
+              {
+                "key": "points",
+                "type": "vec",
+                "desc": "[[x, y], ...]"
+              },
+              {
+                "key": "matrix",
+                "type": "vec",
+                "desc": "6-element vec or 2x3 affine matrix"
+              }
+            ],
+            "ret": {
+              "type": "vec",
+              "desc": "transformed [[x, y], ...]"
+            }
+          }
+        ],
+        "perspective_transform": [
+          {
+            "desc": "apply 3x3 homography matrix to 2D points",
+            "param": [
+              {
+                "key": "points",
+                "type": "vec",
+                "desc": "[[x, y], ...]"
+              },
+              {
+                "key": "H",
+                "type": "vec",
+                "desc": "9-element vec or 3x3 homography matrix"
+              }
+            ],
+            "ret": {
+              "type": "vec",
+              "desc": "transformed [[x, y], ...]"
+            }
+          }
         ]
       }
     },
@@ -1306,6 +1438,45 @@
             "ret": {
               "type": "image",
               "desc": "equalized image"
+            }
+          }
+        ],
+        "apply_colormap": [
+          {
+            "desc": "apply pseudocolor lookup table to 8u 1- or 3-channel image",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "8u 1- or 3-channel image"
+              },
+              {
+                "key": "colormap",
+                "type": "string",
+                "optional": true,
+                "default": "turbo",
+                "desc": "colormap name",
+                "enum": [
+                  "turbo",
+                  "jet",
+                  "viridis",
+                  "inferno",
+                  "plasma",
+                  "magma",
+                  "hot",
+                  "cool",
+                  "rainbow",
+                  "bone",
+                  "ocean",
+                  "hsv",
+                  "parula",
+                  "twilight"
+                ]
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "8uc3 pseudocolor image"
             }
           }
         ]
@@ -1824,6 +1995,141 @@
               "desc": "denoised image"
             }
           }
+        ],
+        "dft_shift": [
+          {
+            "desc": "swap quadrants to center zero-frequency component",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "input image or spectrum"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "quadrant-shifted image"
+            }
+          }
+        ],
+        "edge_preserving": [
+          {
+            "desc": "edge-preserving smoothing filter (8uc3)",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "8uc3 image"
+              },
+              {
+                "key": "flags",
+                "type": "string",
+                "optional": true,
+                "default": "recursive",
+                "desc": "filter algorithm",
+                "enum": [
+                  "recursive",
+                  "normconv"
+                ]
+              },
+              {
+                "key": "sigma_s",
+                "type": "float",
+                "optional": true,
+                "default": 60.0,
+                "desc": "spatial sigma in [0, 200]"
+              },
+              {
+                "key": "sigma_r",
+                "type": "float",
+                "optional": true,
+                "default": 0.4,
+                "desc": "range sigma in [0, 1]"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "filtered 8uc3 image"
+            }
+          }
+        ],
+        "detail_enhance": [
+          {
+            "desc": "enhance fine image details (8uc3)",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "8uc3 image"
+              },
+              {
+                "key": "sigma_s",
+                "type": "float",
+                "optional": true,
+                "default": 10.0,
+                "desc": "spatial sigma in [0, 200]"
+              },
+              {
+                "key": "sigma_r",
+                "type": "float",
+                "optional": true,
+                "default": 0.15,
+                "desc": "range sigma in [0, 1]"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "enhanced 8uc3 image"
+            }
+          }
+        ],
+        "seamless_clone": [
+          {
+            "desc": "Poisson seamless cloning of src into dst at (cx, cy)",
+            "param": [
+              {
+                "key": "src",
+                "type": "image",
+                "desc": "8uc3 source image"
+              },
+              {
+                "key": "dst",
+                "type": "image",
+                "desc": "8uc3 destination image"
+              },
+              {
+                "key": "mask",
+                "type": "image",
+                "desc": "8uc1 mask matching src"
+              },
+              {
+                "key": "cx",
+                "type": "int",
+                "desc": "destination center x"
+              },
+              {
+                "key": "cy",
+                "type": "int",
+                "desc": "destination center y"
+              },
+              {
+                "key": "mode",
+                "type": "string",
+                "optional": true,
+                "default": "normal",
+                "desc": "cloning mode",
+                "enum": [
+                  "normal",
+                  "mixed",
+                  "monochrome"
+                ]
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "blended 8uc3 image"
+            }
+          }
         ]
       }
     },
@@ -2106,6 +2412,34 @@
             "ret": {
               "type": "map",
               "desc": "{img, area, rect: {x, y, w, h}}"
+            }
+          }
+        ],
+        "grabcut": [
+          {
+            "desc": "GrabCut foreground segmentation from initial bounding rectangle",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "8uc3 image"
+              },
+              {
+                "key": "rect",
+                "type": "vec|map",
+                "desc": "[x, y, w, h] or {x, y, width, height}"
+              },
+              {
+                "key": "iterations",
+                "type": "int",
+                "optional": true,
+                "default": 5,
+                "desc": "number of iterations"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "8uc1 foreground mask (0/255)"
             }
           }
         ]
@@ -2654,6 +2988,120 @@
               "desc": "8u comparison mask (0 or 255)"
             }
           }
+        ],
+        "add_weighted": [
+          {
+            "desc": "linear combination out = a * alpha + b * beta + gamma",
+            "param": [
+              {
+                "key": "a",
+                "type": "image",
+                "desc": "first image"
+              },
+              {
+                "key": "alpha",
+                "type": "float",
+                "desc": "weight for a"
+              },
+              {
+                "key": "b",
+                "type": "image",
+                "desc": "second image"
+              },
+              {
+                "key": "beta",
+                "type": "float",
+                "desc": "weight for b"
+              },
+              {
+                "key": "gamma",
+                "type": "float",
+                "optional": true,
+                "default": 0.0,
+                "desc": "scalar offset"
+              },
+              {
+                "key": "dtype",
+                "type": "string",
+                "optional": true,
+                "default": "",
+                "desc": "optional output depth"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "weighted sum image"
+            }
+          }
+        ],
+        "sqrt": [
+          {
+            "desc": "per-pixel square root (32f or 64f)",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "32f or 64f image"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "result image"
+            }
+          }
+        ],
+        "pow": [
+          {
+            "desc": "per-pixel power img ^ power",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "source image"
+              },
+              {
+                "key": "power",
+                "type": "float",
+                "desc": "exponent"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "result image"
+            }
+          }
+        ],
+        "log": [
+          {
+            "desc": "per-pixel natural logarithm (32f or 64f)",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "32f or 64f image"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "result image"
+            }
+          }
+        ],
+        "exp": [
+          {
+            "desc": "per-pixel exponential (32f or 64f)",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "32f or 64f image"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "result image"
+            }
+          }
         ]
       }
     },
@@ -3084,6 +3532,181 @@
               "desc": "same image handle"
             }
           }
+        ],
+        "marker": [
+          {
+            "desc": "draw a marker symbol in place",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "target image"
+              },
+              {
+                "key": "x",
+                "type": "int",
+                "desc": "center x"
+              },
+              {
+                "key": "y",
+                "type": "int",
+                "desc": "center y"
+              },
+              {
+                "key": "color",
+                "type": "int",
+                "desc": "0xRRGGBB"
+              },
+              {
+                "key": "type",
+                "type": "string",
+                "optional": true,
+                "default": "cross",
+                "desc": "marker shape",
+                "enum": [
+                  "cross",
+                  "tilted_cross",
+                  "star",
+                  "diamond",
+                  "square",
+                  "triangle_up",
+                  "triangle_down"
+                ]
+              },
+              {
+                "key": "size",
+                "type": "int",
+                "optional": true,
+                "default": 20,
+                "desc": "marker size in pixels"
+              },
+              {
+                "key": "thickness",
+                "type": "int",
+                "optional": true,
+                "default": 1,
+                "desc": "stroke thickness"
+              },
+              {
+                "key": "line_type",
+                "type": "int",
+                "optional": true,
+                "default": 8,
+                "desc": "line type (4/8/16)"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "the same image"
+            }
+          }
+        ],
+        "arrowed_line": [
+          {
+            "desc": "draw an arrowed line segment in place",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "target image"
+              },
+              {
+                "key": "x1",
+                "type": "int",
+                "desc": "start x"
+              },
+              {
+                "key": "y1",
+                "type": "int",
+                "desc": "start y"
+              },
+              {
+                "key": "x2",
+                "type": "int",
+                "desc": "end x"
+              },
+              {
+                "key": "y2",
+                "type": "int",
+                "desc": "end y"
+              },
+              {
+                "key": "color",
+                "type": "int",
+                "desc": "0xRRGGBB"
+              },
+              {
+                "key": "thickness",
+                "type": "int",
+                "optional": true,
+                "default": 1,
+                "desc": "stroke thickness"
+              },
+              {
+                "key": "tip_length",
+                "type": "float",
+                "optional": true,
+                "default": 0.1,
+                "desc": "arrow tip length ratio"
+              },
+              {
+                "key": "line_type",
+                "type": "int",
+                "optional": true,
+                "default": 8,
+                "desc": "line type (4/8/16)"
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "the same image"
+            }
+          }
+        ],
+        "text_size": [
+          {
+            "desc": "measure Hershey text bounding box",
+            "param": [
+              {
+                "key": "text",
+                "type": "string",
+                "desc": "ASCII text"
+              },
+              {
+                "key": "scale",
+                "type": "float",
+                "desc": "font scale"
+              },
+              {
+                "key": "thickness",
+                "type": "int",
+                "optional": true,
+                "default": 1,
+                "desc": "stroke thickness"
+              },
+              {
+                "key": "font",
+                "type": "string",
+                "optional": true,
+                "default": "simplex",
+                "desc": "Hershey font name",
+                "enum": [
+                  "simplex",
+                  "plain",
+                  "duplex",
+                  "complex",
+                  "triplex",
+                  "complex_small",
+                  "script_simplex",
+                  "script_complex"
+                ]
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{width, height, baseline}"
+            }
+          }
         ]
       }
     },
@@ -3285,6 +3908,22 @@
             "ret": {
               "type": "map",
               "desc": "{cx, cy, radius}"
+            }
+          }
+        ],
+        "min_enclosing_triangle": [
+          {
+            "desc": "minimum-area enclosing triangle of a 2D point set",
+            "param": [
+              {
+                "key": "points",
+                "type": "vec",
+                "desc": "[[x, y], ...] (at least 3 points)"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{area, points: [[x, y] x3]}"
             }
           }
         ],
@@ -3799,6 +4438,211 @@
               "desc": "Euclidean distance"
             }
           }
+        ],
+        "is_contour_convex": [
+          {
+            "desc": "test whether a contour (at least 3 points) is convex",
+            "param": [
+              {
+                "key": "points",
+                "type": "vec",
+                "desc": "[[x, y], ...] (at least 3 points)"
+              }
+            ],
+            "ret": {
+              "type": "bool",
+              "desc": "true if convex"
+            }
+          }
+        ],
+        "rotated_rect_intersection": [
+          {
+            "desc": "compute intersection polygon, area, and IoU of two rotated rects",
+            "param": [
+              {
+                "key": "rect1",
+                "type": "map",
+                "desc": "{cx, cy, width, height, angle}"
+              },
+              {
+                "key": "rect2",
+                "type": "map",
+                "desc": "{cx, cy, width, height, angle}"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{kind, area, iou, points}"
+            }
+          }
+        ],
+        "clip_line": [
+          {
+            "desc": "clip an infinite 2D line to image rectangle [0, width-1] x [0, height-1]",
+            "param": [
+              {
+                "key": "width",
+                "type": "int",
+                "desc": "image width"
+              },
+              {
+                "key": "height",
+                "type": "int",
+                "desc": "image height"
+              },
+              {
+                "key": "line",
+                "type": "map|vec",
+                "desc": "{vx,vy,x0,y0}, {x1,y1,x2,y2}, or [vx,vy,x0,y0]"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{ok, x1, y1, x2, y2}"
+            }
+          }
+        ],
+        "point_dist": [
+          {
+            "desc": "Euclidean distance between two 2D points",
+            "param": [
+              {
+                "key": "p1",
+                "type": "vec",
+                "desc": "[x, y]"
+              },
+              {
+                "key": "p2",
+                "type": "vec",
+                "desc": "[x, y]"
+              }
+            ],
+            "ret": {
+              "type": "float",
+              "desc": "distance"
+            }
+          }
+        ],
+        "point_seg_dist": [
+          {
+            "desc": "shortest distance and closest point from pt to a finite 2D segment",
+            "param": [
+              {
+                "key": "pt",
+                "type": "vec",
+                "desc": "[x, y]"
+              },
+              {
+                "key": "seg",
+                "type": "map|vec",
+                "desc": "{x1,y1,x2,y2}, [[x1,y1],[x2,y2]], or [x1,y1,x2,y2]"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{dist, x, y, t}"
+            }
+          }
+        ],
+        "project_point_line": [
+          {
+            "desc": "perpendicular projection (foot) of pt onto an infinite 2D line",
+            "param": [
+              {
+                "key": "pt",
+                "type": "vec",
+                "desc": "[x, y]"
+              },
+              {
+                "key": "line",
+                "type": "map|vec",
+                "desc": "{vx,vy,x0,y0}, {x1,y1,x2,y2}, or [vx,vy,x0,y0]"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{x, y, dist}"
+            }
+          }
+        ],
+        "intersect_segments": [
+          {
+            "desc": "intersection point and acute angle of two finite 2D segments",
+            "param": [
+              {
+                "key": "seg1",
+                "type": "map|vec",
+                "desc": "first segment"
+              },
+              {
+                "key": "seg2",
+                "type": "map|vec",
+                "desc": "second segment"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{ok, x, y, angle}"
+            }
+          }
+        ],
+        "fit_circle": [
+          {
+            "desc": "least-squares circle fit (centered Kasa) on at least 3 non-collinear points",
+            "param": [
+              {
+                "key": "points",
+                "type": "vec",
+                "desc": "[[x, y], ...] (at least 3 points)"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{cx, cy, radius, rms}"
+            }
+          }
+        ],
+        "intersect_line_circle": [
+          {
+            "desc": "intersections of an infinite 2D line and a circle",
+            "param": [
+              {
+                "key": "line",
+                "type": "map|vec",
+                "desc": "2D line"
+              },
+              {
+                "key": "circle",
+                "type": "map|vec",
+                "desc": "{cx,cy,radius}, {x,y,r}, or [cx,cy,r]"
+              }
+            ],
+            "ret": {
+              "type": "vec",
+              "desc": "0, 1, or 2 intersection points [[x, y], ...]"
+            }
+          }
+        ],
+        "intersect_circles": [
+          {
+            "desc": "intersections of two circles",
+            "param": [
+              {
+                "key": "c1",
+                "type": "map|vec",
+                "desc": "first circle"
+              },
+              {
+                "key": "c2",
+                "type": "map|vec",
+                "desc": "second circle"
+              }
+            ],
+            "ret": {
+              "type": "vec",
+              "desc": "0, 1, or 2 intersection points [[x, y], ...]"
+            }
+          }
         ]
       }
     },
@@ -4080,6 +4924,92 @@
             "ret": {
               "type": "vec",
               "desc": "sorted list of {x, y, score}"
+            }
+          }
+        ],
+        "sum": [
+          {
+            "desc": "per-channel pixel sum (1 to 4 channels)",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "1- to 4-channel image"
+              }
+            ],
+            "ret": {
+              "type": "vec",
+              "desc": "per-channel sums"
+            }
+          }
+        ],
+        "integral": [
+          {
+            "desc": "compute integral image of size (w+1) x (h+1)",
+            "param": [
+              {
+                "key": "img",
+                "type": "image",
+                "desc": "source image"
+              },
+              {
+                "key": "dtype",
+                "type": "string",
+                "optional": true,
+                "default": "64f",
+                "desc": "output depth",
+                "enum": [
+                  "32s",
+                  "32f",
+                  "64f"
+                ]
+              }
+            ],
+            "ret": {
+              "type": "image",
+              "desc": "integral image"
+            }
+          }
+        ],
+        "kmeans": [
+          {
+            "desc": "K-Means clustering over image pixels or 2D numeric feature matrix",
+            "param": [
+              {
+                "key": "data",
+                "type": "image|vec",
+                "desc": "image handle or N x D numeric vec"
+              },
+              {
+                "key": "k",
+                "type": "int",
+                "desc": "number of clusters"
+              },
+              {
+                "key": "attempts",
+                "type": "int",
+                "optional": true,
+                "default": 3,
+                "desc": "re-initialization attempts"
+              },
+              {
+                "key": "max_iter",
+                "type": "int",
+                "optional": true,
+                "default": 100,
+                "desc": "max iterations"
+              },
+              {
+                "key": "eps",
+                "type": "float",
+                "optional": true,
+                "default": 0.1,
+                "desc": "termination epsilon"
+              }
+            ],
+            "ret": {
+              "type": "map",
+              "desc": "{compactness, labels, centers}"
             }
           }
         ]

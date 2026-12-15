@@ -59,6 +59,17 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 以 `(cx, cy)` 为中心做极坐标/对数极坐标展开（`mode`：`linear` | `log`，`inverse=true` 为逆映射）。
 ### `cv.geom.copy_make_border(img, top, bottom, left, right, [border="constant"], [fill=0]) → handle`
 四周边界扩展填充。
+### `cv.geom.hconcat(images) → handle`
+### `cv.geom.vconcat(images) → handle`
+水平 / 垂直拼接图像列表（同高度或同宽度且同类型）。
+### `cv.geom.paste(dst, src, x, y, [mask=null]) → handle`
+纯函数：克隆 `dst` 并将 `src` 贴到 `(x, y)` 处（可选同尺寸 `8uc1` 掩膜）。
+### `cv.geom.get_perspective_transform(src_pts, dst_pts) → vec`
+由 4 组对应点计算 3×3 单应矩阵，返回 9 元素 `vec`。
+### `cv.geom.transform_points(points, matrix) → vec`
+使用 2×3 仿射矩阵（6 元素或 2×3 `vec`）批量变换 2D 点集 `[[x, y], ...]`。
+### `cv.geom.perspective_transform(points, H) → vec`
+使用 3×3 单应矩阵（9 元素或 3×3 `vec`）批量变换 2D 点集 `[[x, y], ...]`。
 
 ## 连续变换区（area）与坐标溯源
 
@@ -97,6 +108,8 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 对 `8u` 图像查表映射；`table` 支持长度 256 的数值 `vec` 或 256 元素 `8u` Mat（1 通道或与图像同通道）。
 ### `cv.color.equalize_hist(img) → handle`
 对 `8u` 单通道图像做全局直方图均衡化。
+### `cv.color.apply_colormap(img, [colormap="turbo"]) → handle`
+将 `8u` 1 或 3 通道图像映射为伪彩 `8uc3`；`colormap`：`turbo` | `jet` | `viridis` | `inferno` | `plasma` | `magma` | `hot` | `cool` | `rainbow` | `bone` | `ocean` | `hsv` | `parula` | `twilight`。
 
 ## 滤波（`cv.filter`）
 
@@ -128,6 +141,14 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 基于掩膜的图像修补（`img` 为 `8u` 1 或 3 通道，`mask` 为同尺寸 `8u` 单通道非零掩膜）；`method`：`telea` | `ns`。
 ### `cv.filter.denoise_nlm(img, [h=3.0], [h_color=h], [template_win=7], [search_win=21]) → handle`
 非局部均值降噪（`8u` 1 或 3 通道，窗口尺寸须为奇数）。
+### `cv.filter.dft_shift(img) → handle`
+四象限频谱中心化交换（配合 `dft` / `idft` 使用）。
+### `cv.filter.edge_preserving(img, [flags="recursive"], [sigma_s=60.0], [sigma_r=0.4]) → handle`
+边缘保持平滑滤波（`8uc3`）；`flags`：`recursive` | `normconv`。
+### `cv.filter.detail_enhance(img, [sigma_s=10.0], [sigma_r=0.15]) → handle`
+细节增强滤波（`8uc3`）。
+### `cv.filter.seamless_clone(src, dst, mask, cx, cy, [mode="normal"]) → handle`
+泊松无缝融合（`src`/`dst` 为 `8uc3`，`mask` 为同 `src` 尺寸 `8uc1`）；`mode`：`normal` | `mixed` | `monochrome`。
 
 ## 形态学（`cv.morph`）
 
@@ -141,6 +162,8 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 基于标记的分水岭分割（`img` 为 `8u` 3 通道，`markers` 为同尺寸 `32s` 单通道），克隆 `markers` 后返回结果（边界像素为 `-1`）。
 ### `cv.morph.flood_fill(img, x, y, new_val, [lo_diff=0], [up_diff=0], [conn=4], [mask=null]) → map`
 漫水填充（克隆原图后计算，支持 `8u`/`32f` 1 或 3 通道；`mask` 兼容 `(w, h)` 或 `(w+2, h+2)`），返回 `{img, area, rect: {x, y, w, h}}`。
+### `cv.morph.grabcut(img, rect, [iterations=5]) → handle`
+矩形框前景分割（`img` 为 `8uc3`，`rect` 兼容 `[x, y, w, h]` 或 `{x, y, width, height}`），返回 `8uc1` 前景掩膜（0/255）。
 
 ## 绘图（`cv.draw`，原地）
 
@@ -158,6 +181,12 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 填充单个（`[[x, y], ...]`）或多个（`[[[x, y], ...], ...]`）多边形，常用于 ROI 掩膜生成。
 ### `cv.draw.contours(img, contours, index, color, [thickness=1], [line_type=8]) → handle`
 绘制或填充（`thickness < 0`）轮廓列表 `[[[x, y], ...], ...]`；`index < 0` 绘制全部，否则绘制指定下标。
+### `cv.draw.marker(img, x, y, color, [type="cross"], [size=20], [thickness=1], [line_type=8]) → handle`
+绘制标记点；`type`：`cross` | `tilted_cross` | `star` | `diamond` | `square` | `triangle_up` | `triangle_down`。
+### `cv.draw.arrowed_line(img, x1, y1, x2, y2, color, [thickness=1], [tip_length=0.1], [line_type=8]) → handle`
+绘制带箭头的线段。
+### `cv.draw.text_size(text, scale, [thickness=1], [font="simplex"]) → map`
+计算文字绘制尺寸，返回 `{width, height, baseline}`。
 
 ## 形状与连通域（`cv.shape`）
 
@@ -173,6 +202,8 @@ OpenCV 4.14.0 静态编入 `cv.so`。图像是 `cv::Mat` 的不透明句柄；�
 Douglas-Peucker 多边形逼近，返回简化后的点集 `[[x, y], ...]`。
 ### `cv.shape.min_enclosing_circle(points) → map`
 求点集的最小外接圆，返回 `{cx, cy, radius}`。
+### `cv.shape.min_enclosing_triangle(points) → map`
+求点集（至少 3 个 `[x, y]` 点）的最小外接三角形，返回 `{area, points}`（`points` 为 3 个 `[x, y]` 顶点）。
 ### `cv.shape.fit_ellipse(points) → map`
 对点集（至少 5 个点）做椭圆拟合，返回 `{cx, cy, width, height, angle}`。
 ### `cv.shape.match_template(img, templ, [method="ccoeff_normed"], [with_heatmap=false], [mask=null]) → map`
@@ -205,6 +236,26 @@ LSD 亚像素线段检测（`8u` 单通道）；`refine`：`std` | `adv` | `none
 求两条 2D 直线的交点与锐角夹角（度），返回 `{ok, x, y, angle}`；`line` 兼容 `{vx, vy, x0, y0}`、`{x1, y1, x2, y2}` 或 `[vx, vy, x0, y0]`。
 ### `cv.shape.point_line_dist(pt, line) → float`
 计算点 `[x, y]` 到 2D 直线的垂直距离（`line` 格式同上）。
+### `cv.shape.is_contour_convex(points) → bool`
+判断轮廓（至少 3 个点）是否为凸多边形。
+### `cv.shape.rotated_rect_intersection(rect1, rect2) → map`
+求两个旋转矩形（`{cx, cy, width, height, angle}`）的交集，返回 `{kind: "none"|"partial"|"full", area, iou, points}`。
+### `cv.shape.clip_line(width, height, line) → map`
+将无限直线裁切到 `[0, width-1] × [0, height-1]` 图像矩形内，返回 `{ok, x1, y1, x2, y2}`。
+### `cv.shape.point_dist(p1, p2) → float`
+计算两 2D 点之间的欧氏距离。
+### `cv.shape.point_seg_dist(pt, seg) → map`
+计算点到有限线段（`{x1, y1, x2, y2}`、`[[x1, y1], [x2, y2]]` 或 `[x1, y1, x2, y2]`）的最短距离与最近点，返回 `{dist, x, y, t}`（`t ∈ [0, 1]`）。
+### `cv.shape.project_point_line(pt, line) → map`
+计算点在无限直线上的垂足投影，返回 `{x, y, dist}`。
+### `cv.shape.intersect_segments(seg1, seg2) → map`
+求两条有限线段的交点与锐角夹角（度），返回 `{ok, x, y, angle}`。
+### `cv.shape.fit_circle(points) → map`
+对至少 3 个不共线点做最小二乘圆拟合，返回 `{cx, cy, radius, rms}`。
+### `cv.shape.intersect_line_circle(line, circle) → vec`
+求无限直线与圆（`{cx, cy, radius}`、`{x, y, r}` 或 `[cx, cy, r]`）的 0/1/2 个交点 `[[x, y], ...]`。
+### `cv.shape.intersect_circles(c1, c2) → vec`
+求两圆的 0/1/2 个交点 `[[x, y], ...]`。
 
 ## 特征与相位相关（`cv.feat`）
 
@@ -275,6 +326,12 @@ ArUco / AprilTag 检测（`dict` 支持 `4x4/5x5/6x6/7x7_{50,100,250,1000}` 及 
 行列归约投影：`dim=0` 压为 1 行、`dim=1` 压为 1 列；`rtype`：`sum` | `avg` | `max` | `min`；`dtype` 可选目标深度。
 ### `cv.stat.find_peaks(heatmap, thresh, [min_dist=1], [max_count=0], [mode="max"]) → vec<map>`
 在单通道响应图中提取局部极值并执行阈值过滤与欧氏距离 NMS，返回按 `score` 排序的 `[{x, y, score}, ...]`；`mode` 为 `"max"`（`>= thresh`）或 `"min"`（`<= thresh`）。
+### `cv.stat.sum(img) → vec<float>`
+计算 1–4 通道图像逐通道像素总和。
+### `cv.stat.integral(img, [dtype="64f"]) → handle`
+计算积分图（输出尺寸 `(w+1) × (h+1)`，`dtype`：`32s` | `32f` | `64f`）。
+### `cv.stat.kmeans(data, k, [attempts=3], [max_iter=100], [eps=0.1]) → map`
+K-Means 聚类（`data` 支持图像句柄或二维数值 `vec`），返回 `{compactness, labels, centers}`。
 
 ## 算术（`cv.arith`）
 
@@ -305,6 +362,14 @@ ArUco / AprilTag 检测（`dict` 支持 `4x4/5x5/6x6/7x7_{50,100,250,1000}` 及 
 纯函数：克隆 `dst`，在 `mask` 非零处写入 `src` 图像或常量值。
 ### `cv.arith.compare(a, b, op) → handle`
 逐像素比较，输出 `8u`（0/255）掩膜；`op`：`eq` | `ne` | `gt` | `ge` | `lt` | `le`。
+### `cv.arith.add_weighted(a, alpha, b, beta, [gamma=0.0], [dtype=""]) → handle`
+线性加权组合 `out = a * alpha + b * beta + gamma`。
+### `cv.arith.sqrt(img) → handle`
+### `cv.arith.log(img) → handle`
+### `cv.arith.exp(img) → handle`
+逐像素平方根 / 自然对数 / 指数运算（输入为 `32f` 或 `64f`）。
+### `cv.arith.pow(img, power) → handle`
+逐像素幂运算 `img ^ power`。
 
 ## 示例
 
